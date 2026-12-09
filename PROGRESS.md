@@ -12,7 +12,7 @@
 ## 現況
 
 **v1 功能全部完成，Phase 1–9 的程式都已寫完並通過真機驗收**，站台上線中，
-758 個測試（2026-11-25）、lint 乾淨。最後一塊（拍發票自動帶入品項）於 2026-10-11 完成。
+762 個測試（2026-12-09）、lint 乾淨。最後一塊（拍發票自動帶入品項）於 2026-10-11 完成。
 
 ~~接下來**不需要再寫新功能**~~（2026-11-17 第二次審閱後依使用者的回答又做了五批：還原驗證、月總覽、匯入後備份提示、待確認批次指定類別、店家規則學品牌；2026-11-25 全部真機通過）。仍待用真實資料驗收與校準的：Phase 9b 的欄位
 解析已有 2 張合規發票解析正確（其中 1 張走過記一筆）、`invoiceKey` 已在載具匯入時確認；分析門檻則還是憑常識設的預設值。
@@ -63,7 +63,7 @@
 | B8 | 文件、註解與畫面提示對齊現況 | ✅ | ✅ | 2026-10-22 真機驗收通過：記一筆沒有總計額的發票顯示新提示、斷行正常；QR 實驗室頁說明文字是新說法 |
 | same-name-items | 編輯品項時同名品項各自保留數量、金額與分類 | ✅ | ✅ | 2026-10-23 真機驗收通過：載具匯入含同名品項的紀錄加一行品項後，兩個同名品項的數量與金額不變 |
 | entryservice-tz-test | 「昨天」前綴測試改用本地日期，台北清晨不再必紅 | ✅ | — | 只改測試，不需真機；`TZ=Asia/Taipei` 與 `TZ=UTC` 全套皆 625 passed |
-| bulk-delete | 紀錄頁多選刪除，刪除前強制存保險備份 | ✅ | ✅ | 2026-10-26 真機驗收通過：勾選與點整列、全選目前結果、底部列不被分頁列蓋住、確認區塊文案與捲動、iOS 分享保險備份與取消、刪除後回饋與紅點、用保險備份還原。「改搜尋關鍵字後勾選清空」用中文輸入法時勾勾似乎仍在，jsdom（含模擬組字）重現不出來，記 ticket 待重現 |
+| bulk-delete | 紀錄頁多選刪除，刪除前強制存保險備份 | ✅ | ✅ | 2026-10-26 真機驗收通過：勾選與點整列、全選目前結果、底部列不被分頁列蓋住、確認區塊文案與捲動、iOS 分享保險備份與取消、刪除後回饋與紅點、用保險備份還原。「改搜尋關鍵字後勾選清空」用中文輸入法時勾勾似乎仍在，jsdom（含模擬組字）重現不出來，記 ticket 待重現。2026-12-09 起保險備份可略過，見 bulk-delete-skip-backup |
 | prepare-files | 備份頁匯入或還原後重組匯出檔失敗時，不再能匯出重組前的舊檔 | ✅ | ✅ | 2026-10-29 真機驗收通過：進備份頁兩鈕可匯出、匯入載具 CSV 後匯出的 CSV 含匯入的紀錄、完整備份存檔成功且上次備份更新。組檔失敗的情境由頁面測試與突變 M1–M8 涵蓋 |
 | record-edit-categories | 直接開啟編輯頁（例如在編輯頁按「有新版本 → 更新」）時，類別選單是空的、目前類別顯示 id | ✅ | ✅ | 2026-10-29 真機驗收通過：停在編輯頁按「有新版本 → 更新」後仍在編輯頁，目前類別顯示名稱、選單可改分類且寫入；從紀錄頁進編輯頁改分類正常 |
 | hardening | 還原時逐筆驗證備份內容；CSV 文字欄位加公式前綴；文件對齊現況 | ✅ | ✅ | 2026-11-24 真機驗收通過：匯出最新完整備份後選回該檔，預覽正常（真實資料沒有被新驗證擋下）；匯出 CSV 用 Numbers 開，一般資料正常 |
@@ -72,6 +72,7 @@
 | pending-bulk-confirm | 待確認頁多選後一次指定類別並確認，不學規則 | ✅ | ✅ | 2026-11-25 真機驗收通過：選取、勾選同類、選類別、確認 N 筆後卡片消失、紅點減少、紀錄頁類別正確；有其他原因的卡勾不了；底部列不擋最後一張卡 |
 | rule-pattern | 記住店家時學品牌，同品牌分店都命中 | ✅ | ✅ | 2026-11-25 真機驗收通過：待確認頁多品項載具發票按「略過，只記住店家」，提示顯示品牌、設定頁「我修正的」新規則是品牌名 |
 | pending-polish | 待確認批次確認小修：失敗訊息不說錯、確認後清掉類別、略過文案、工具列停用一致 | ✅ | ✅ | 2026-11-25 真機驗收通過：批次確認後底部類別回到「請選擇」 |
+| bulk-delete-skip-backup | 多選刪除的保險備份改成可略過（「不存備份，直接刪除 N 筆」） | ✅ | ⏳ | |
 
 ---
 
@@ -474,7 +475,7 @@ v1 的程式寫完了。接下來最有價值的不是寫功能，是**讓真實
 | **B7c** ✅ | 「（無店家）」7 處改用 `src/models/labels.ts` 的 `NO_MERCHANT`；`categoryId === null` 在畫面與 CSV 改叫「未分類」（`UNCATEGORIZED`），「待確認」只指 `status: pending`；`analyze.ts` 的 `nameOf` 只收 `string`、刪掉走不到的 null 分支；新增 `RecordsView.test.ts`；改 `PendingView.test.ts:242`、`backup.test.ts:109-111` 與 design.md:190（使用者同意） | **使用者可見**：CSV 類別欄的值從「待確認」改為「未分類」，舊匯出檔不會改寫；紀錄頁搜「待確認」不再找到沒有類別的紀錄（搜尋本來就不比對狀態）。null 類別仍是 `warn` 樣式。「null → 標籤」兩份實作記 ticket |
 | **B8** ✅ | 文件同步：待確認原因 11 種、design.md §3.7／§4.4 補 `tokens_after_amount`；單價不加總的理由改成「沒有總計額時無法核對品項是否齊全」（FEATURES、註解、記一筆提示、測試名稱）；編碼與合規樣本現況；FEATURES〈數字〉表標統計日期、README 拿掉測試數；開發指令補 lint；清單外同類舊說法一併改（README:27、PROGRESS 現況段、QR 實驗室頁說明） | 〈數字〉表每批都會過時，已標統計日期與 commit；若之後每批都要更新，再考慮刪表 |
 | **same-name-items** ✅ | `computeRecordUpdate` 原本用品名建 Map 對回舊品項，同名品項全拿到最後一個的值；改用 `matchItems`（頭尾相同的依位置，中段同名的依舊順序，相鄰同名刪一個保留前面那個）；design.md:979 與 `RecordPatch.itemNames` 註解對齊實況 | **修正前編輯過同名品項的紀錄不會自動修復**；QR 品名頭尾空白、「同名保留 categoryId」與重分類不一致另記 ticket |
-| **bulk-delete** ✅ | 紀錄頁「選取」模式：逐筆勾選或全選目前搜尋結果，改關鍵字清空勾選；`prepareBulkDelete`／`commitBulkDelete` 讓保險備份在 API 上強制（同還原）；確認區塊列筆數、合計、照片數、發票數與規則不刪；`deleteRecords` 為唯一刪除點，讀 DB 當下的 `photoId`（單筆刪除一併修正快照過期時刪到別筆照片、留下孤兒照片） | 單筆刪除不強制保險備份；依匯入批次撤銷、依月份／來源篩選、`hitCount` 不倒回另記 ticket；merge-provenance、tombstone、規則清單多選刪除已評估、未採用（DECISIONS） |
+| **bulk-delete** ✅ | 紀錄頁「選取」模式：逐筆勾選或全選目前搜尋結果，改關鍵字清空勾選；`prepareBulkDelete`／`commitBulkDelete` 讓保險備份在 API 上強制（同還原；實際只在 UI 守，2026-12-09 起可略過，見 bulk-delete-skip-backup）；確認區塊列筆數、合計、照片數、發票數與規則不刪；`deleteRecords` 為唯一刪除點，讀 DB 當下的 `photoId`（單筆刪除一併修正快照過期時刪到別筆照片、留下孤兒照片） | 單筆刪除不強制保險備份（2026-12-09 起多選也可略過）；依匯入批次撤銷、依月份／來源篩選、`hitCount` 不倒回另記 ticket；merge-provenance、tombstone、規則清單多選刪除已評估、未採用（DECISIONS） |
 | **prepare-files** ✅ | `prepareFiles` 一開始重組就把 `csvFile`／`backupFile` 清成 `null`：組檔失敗的那個檔按鈕停用（原本匯出的是匯入或還原前的舊檔，還會 `markBackedUp`），zip 失敗時新 CSV 仍可匯出；失敗文案改「準備匯出檔失敗，請離開本頁再進來重試」；頁面測試以 `IDBObjectStore.prototype.getAll` 製造失敗 | 不加重試鈕；組檔與匯入／還原重疊另記 ticket |
 | **record-edit-categories** ✅ | 編輯頁 `onMounted` 先 `refreshRecords()` 再讀紀錄：類別清單是 `useRecords` 的模組單例，其他會顯示紀錄或類別的頁進來都會載入，只有編輯頁要等第一次 `act()`，所以更新 App 後重新載入落在 `#/records/:id` 時類別選單是空的、「目前：」顯示 id；refresh 在 try 內，失敗時整頁「讀取失敗」不顯示半套資料。原 flake ticket（`RecordEditView.test.ts` 在 shuffle 下偶發失敗）同一成因：原推測「第一個測試冷啟動超過 1000ms」**已推翻**，真因是排在任何 `act()` 之前的測試拿不到類別。新增「直接開啟」與「類別讀取失敗」頁面測試；「改整筆分類」補斷言類別確實改變（使用者同意）；`otherOption` 找不到選項時說明原因 | 編輯頁多讀一次全部 records（同其他頁）；`act()` 寫入成功但重新整理失敗另記 ticket |
 | **hardening** ✅ | `readBackup` 逐筆驗證：manifest 是物件且 `formatVersion` 整數；紀錄的 `id`／`date`（存在的日期）／`merchant`／`amount`（整數 ≥ 0）／`items` 與品名／`categoryId`／`categorySource`／`classifyConfidence`／`status`／`pendingReasons`／`invoiceNumber`／`invoicePeriod`／`invoiceKey`／`note`，且 `invoiceKey`、`invoicePeriod` 要和 `buildInvoiceKey(date, invoiceNumber)` 一致；規則、類別、照片 meta 的必要欄位。壞一筆整份拒收，訊息指出第幾筆、哪個欄位，在保險備份與寫入之前。B2（`4e78b85`）「接受的風險：備份只驗證結構」的觸發點（支援手改備份檔）就此處理。CSV 的店家、品項、類別、備註，以及 `categorySource`、`status`（手改備份可塞任意字串）以 `=` `+` `-` `@` tab CR 開頭時補 `'`。改 `backup.test.ts`、`BackupView.test.ts` 兩份 fixture 成完整且 key 一致的紀錄（使用者同意，斷言不改） | 不驗 enum 成員、`createdAt`／`updatedAt`／`sourceType`、settings（`migrateSettings` 每次開啟補鍵）；B2 之前「有號碼＋不存在日期」的舊紀錄會被擋（機率極低）；重複 `id`、settings 缺 `key` 已評估、不做；`'` 在試算表是否可見待真機確認 |
@@ -483,6 +484,7 @@ v1 的程式寫完了。接下來最有價值的不是寫功能，是**讓真實
 | **pending-bulk-confirm** ✅ | 待確認頁「選取」模式：勾選後在底部列選類別，`confirmPendingBatch` 單一 transaction 讀 DB 當下值、逐筆判斷 `onlyCategoryReasons`（原因全是分類原因）才寫，類別有變才改來源為 `user`、信心 1，不學規則、不動 items 與 hitCount；有其他原因或未完成修改的卡不能勾；批次寫入時用 `BULK` 鎖住所有卡片動作；失敗「批次確認失敗，資料未變更」勾選保留 | 使用者 2026-11-24 作廢 REVIEW C4 的「全部確認（維持目前分類）」（真實 CSV 49 筆待確認 0 筆有類別），改成多選指定類別；`.with-bar`／`.bar` 樣式和 RecordsView 各一份，等第三處再抽 |
 | **rule-pattern** ✅ | `correction.ts` 店家規則：先找已能命中這家店的使用者店家規則並更新它（避免舊全名規則較長而吃掉新修正），沒有才用 `toBrand`（從「股份有限公司」「有限公司」最早位置切掉，少於 2 字用原字串）建品牌規則；品項規則、比對、`record.merchant` 不動。CSV 推估同品牌重複覆蓋從 41 張到 51 張 | 沒有使用者實際規則資料，收益可能較小；2 字品牌可能誤命中；命中舊全名規則不推廣；既有全名規則不遷移 |
 | **pending-polish** ✅ | 第二次全專案審閱（REVIEW-2026-11-25）的小修：`run()` 的失敗文案可以是函式，批次確認寫入成功後重新整理失敗說「已寫入，但更新畫面失敗」，寫入失敗才說「資料未變更」；成功後清掉底部類別；「N 筆狀態已變更，略過」（改既有斷言，使用者同意）；「全選可勾的」「完成」任何 busy 都停用；拿掉死 class `month-total` | — |
+| **bulk-delete-skip-backup** ✅ | 使用者 2026-12-09 決定（推翻 bulk-delete 的「強制保險備份」）：確認區塊在 ② 與「取消」之間加 `btn-text`「不存備份，直接刪除 N 筆」，呼叫同一個 `confirmDelete`，`v-if="!safetyDelivered"`、`:disabled="deleting"`，不再確認，「刪除中…」沿用 ②。`prepareBulkDelete`／`commitBulkDelete` 行為不變，JSDoc 改成事實（強制原本就只在 UI）。測試 4 條：略過只刪勾選且不叫分享、存下備份後隱藏與取消重進、刪除中停用與連點、刪除失敗可重試 | 略過時仍先組保險備份（組檔失敗連略過也不能刪）；不記 ticket（使用者選） |
 
 另外四十張 ticket：
 - 返回分析頁時展開與捲動消失：從佐證清單點進一筆再「← 返回」，清單收合、可能回到頁首（沒有 `keep-alive`、`scrollBehavior`）。使用者 2026-10-17 決定接受。觸發點：真機回報看完一筆回來找不到原本那條

@@ -112,11 +112,11 @@ export interface BulkDeletePreview {
   total: number
   photoCount: number
   invoiceCount: number
-  /** 刪除前的當前資料，呼叫端必須先交給使用者再 commit。 */
+  /** 刪除前的當前資料。是否交給使用者由呼叫端決定，commit 不檢查。 */
   safetyBackup: File
 }
 
-/** 批次刪除第一步：和還原一樣，保險備份在 API 上就是強制的。 */
+/** 批次刪除第一步：一律先組保險備份，確認區塊的統計也來自這一步。 */
 export async function prepareBulkDelete(
   storage: StoragePort,
   records: SpendRecord[],
@@ -134,7 +134,7 @@ export async function prepareBulkDelete(
   }
 }
 
-/** 批次刪除第二步：呼叫前必須已把 safetyBackup 交給使用者。 */
+/** 批次刪除第二步：不檢查保險備份是否已交給使用者。 */
 export function commitBulkDelete(storage: StoragePort, preview: BulkDeletePreview): Promise<number> {
   return deleteRecords(storage, preview.ids)
 }

@@ -128,7 +128,7 @@ async function downloadSafety() {
   }
 }
 
-// 「沒存保險備份不能刪」只由 ② 的 :disabled 守，這裡刻意不再檢查一次；API 層由 prepare/commit 守
+// 「先存保險備份」是預設路徑，可由「不存備份，直接刪除」略過（2026-12-09 使用者決定）；這裡不檢查是否已存
 async function confirmDelete() {
   const p = preview.value
   if (!p) return
@@ -268,6 +268,9 @@ function exitSelecting() {
         </button>
         <button class="btn-danger mt" :disabled="!safetyDelivered || deleting" @click="confirmDelete">
           {{ deleting ? '刪除中…' : `② 確認刪除 ${preview.count} 筆` }}
+        </button>
+        <button v-if="!safetyDelivered" class="btn-text mt" :disabled="deleting" @click="confirmDelete">
+          不存備份，直接刪除 {{ preview.count }} 筆
         </button>
         <button class="btn-text mt" :disabled="deleting" @click="cancelDelete">取消</button>
       </template>

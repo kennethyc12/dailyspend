@@ -294,6 +294,97 @@ describe('紀錄頁：多選刪除', () => {
     clearErrors()
     vi.restoreAllMocks()
   })
+
+  describe('不存備份，直接刪除', () => {
+    // 斷言在 mockRestore 前失敗時，spy 不能漏到後面的測試
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const skip = (w: VueWrapper, n: number) => button(w, `不存備份，直接刪除 ${n} 筆`)
+    const hasSkip = (w: VueWrapper) =>
+      w.findAll('button').some((b) => b.text().startsWith('不存備份，直接刪除'))
+
+    it('略過備份：只刪勾選的，不叫出分享面板', async () => {
+      await seedRecords()
+      const wrapper = await openWith('甲店')
+      await button(wrapper, '選取').trigger('click')
+      await pick(wrapper, '甲店', '乙店')
+      await toConfirm(wrapper, 2)
+      vi.mocked(saveFile).mockClear()
+      await skip(wrapper, 2).trigger('click')
+
+      await waitForText(wrapper, '已刪除 2 筆')
+      expect(await merchants()).toEqual(['丙店'])
+      expect(saveFile).not.toHaveBeenCalled()
+    })
+
+    it('存下保險備份後略過按鈕消失；取消重進又出現', async () => {
+      await seedRecords()
+      const wrapper = await openWith('甲店')
+      await button(wrapper, '選取').trigger('click')
+      await pick(wrapper, '甲店')
+      await toConfirm(wrapper, 1)
+      expect(hasSkip(wrapper)).toBe(true)
+
+      await saveSafety(wrapper)
+      expect(hasSkip(wrapper)).toBe(false)
+
+      await button(wrapper, '取消').trigger('click')
+      await toConfirm(wrapper, 1)
+      expect(skip(wrapper, 1).attributes('disabled')).toBeUndefined()
+    })
+
+    it('刪除中略過與取消都停用；連點只刪一次', async () => {
+      await seedRecords()
+      const wrapper = await openWith('甲店')
+      await button(wrapper, '選取').trigger('click')
+      await pick(wrapper, '甲店', '乙店')
+      await toConfirm(wrapper, 2)
+
+      // confirmDelete 在第一個 await 前就設 deleting；fake-indexeddb 在 macrotask 才完成，這時刪除還沒結束
+      await skip(wrapper, 2).trigger('click')
+      expect(wrapper.text()).toContain('刪除中…')
+      expect(skip(wrapper, 2).attributes('disabled')).toBeDefined()
+      expect(button(wrapper, '取消').attributes('disabled')).toBeDefined()
+
+      // 靠 disabled 擋，不靠 handler：VTU 對 disabled 按鈕不觸發；若真的跑了，晚一步完成會把結果改成「已刪除 0 筆」
+      await skip(wrapper, 2).trigger('click')
+      await waitForText(wrapper, '已刪除 2 筆')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(wrapper.text()).toContain('已刪除 2 筆')
+      expect(await merchants()).toEqual(['丙店'])
+    })
+
+    it('略過刪除失敗：資料未變更，略過按鈕還在可重試', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await seedRecords()
+      const wrapper = await openWith('甲店')
+      await button(wrapper, '選取').trigger('click')
+      await pick(wrapper, '甲店')
+      await toConfirm(wrapper, 1)
+
+      const real = IDBObjectStore.prototype.delete
+      const spy = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: Parameters<IDBObjectStore['delete']>
+      ) {
+        if (this.name === 'records') throw new DOMException('boom', 'UnknownError')
+        return real.apply(this, args)
+      })
+      await skip(wrapper, 1).trigger('click')
+      await waitForText(wrapper, '刪除失敗，資料未變更')
+      spy.mockRestore()
+
+      expect(await storage().count('records')).toBe(3)
+      expect(skip(wrapper, 1).attributes('disabled')).toBeUndefined()
+
+      await skip(wrapper, 1).trigger('click')
+      await waitForText(wrapper, '已刪除 1 筆')
+      expect(await merchants()).toEqual(['丙店', '乙店'])
+      clearErrors()
+    })
+  })
 })
 
 describe('紀錄頁：本月總覽（month-overview）', () => {
