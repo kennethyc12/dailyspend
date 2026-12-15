@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import type { Rule, SpendRecord } from '@/models/types'
 import { IndexedDbAdapter, seed } from '@/storage'
-import { seedBuiltinRules } from '@/services/ruleService'
+import { syncBuiltinRules } from '@/services/ruleService'
 import { saveRecord } from '@/services/recordService'
 import { confirmRecord } from '@/services/entryService'
 import { parseCarrierCsv } from '@/parsing/carrierCsv'
@@ -26,7 +26,7 @@ beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory()
   storage = new IndexedDbAdapter()
   await seed(storage)
-  await seedBuiltinRules(storage)
+  await syncBuiltinRules(storage)
 })
 
 function rec(over: Partial<SpendRecord> = {}): SpendRecord {

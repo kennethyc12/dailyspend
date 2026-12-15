@@ -67,6 +67,10 @@ class IdbTx implements Tx {
     return wrap(this.tx.objectStore(store).index(index).get(key)) as Promise<T | undefined>
   }
 
+  getAll<T>(store: StoreName): Promise<T[]> {
+    return wrap(this.tx.objectStore(store).getAll()) as Promise<T[]>
+  }
+
   async delete(store: StoreName, id: StoreKey): Promise<void> {
     await wrap(this.tx.objectStore(store).delete(id))
   }

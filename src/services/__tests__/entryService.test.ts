@@ -4,7 +4,7 @@ import type { Photo, RecordItem, Rule, SpendRecord } from '@/models/types'
 import { todayIso } from '@/parsing/quickInput'
 import { addDays } from '@/analysis/dates'
 import { IndexedDbAdapter, seed, StorageConflictError } from '@/storage'
-import { loadActiveRules, seedBuiltinRules } from '@/services/ruleService'
+import { loadActiveRules, syncBuiltinRules } from '@/services/ruleService'
 import {
   computeRecordUpdate,
   confirmPendingBatch,
@@ -28,7 +28,7 @@ beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory()
   storage = new IndexedDbAdapter()
   await seed(storage)
-  await seedBuiltinRules(storage, NOW)
+  await syncBuiltinRules(storage, NOW)
 })
 
 async function ruleFor(pattern: string): Promise<Rule> {
@@ -131,6 +131,20 @@ describe('修正分類（§6.2 在真實流程中）', () => {
     const second = all.find((r) => r.merchant === '全聯')!
     expect(second.categoryId).toBe('food')
     expect(second.status).toBe('confirmed')
+  })
+
+  it('品名等於內建關鍵字：內建規則不變，另建使用者規則，下一筆分到新類別', async () => {
+    await createFromText(storage, '全家 咖啡 50', NOW)
+    const first = await only()
+    expect(first.categoryId).toBe('drink')
+
+    const { plan } = await correctCategory(storage, first, 'food')
+    expect(plan).toMatchObject({ kind: 'create', rule: { pattern: '咖啡', origin: 'userCorrection' } })
+    expect((await storage.get<Rule>('rules', 'builtin-itemKeyword-0'))?.categoryId).toBe('drink')
+
+    await createFromText(storage, '萊爾富 咖啡 45', NOW)
+    const all = await storage.getAll<SpendRecord>('records')
+    expect(all.find((r) => r.merchant === '萊爾富')?.categoryId).toBe('food')
   })
 
   it('修正後紀錄轉為 user 來源並離開待確認', async () => {

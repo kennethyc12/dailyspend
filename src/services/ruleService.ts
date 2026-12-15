@@ -1,6 +1,7 @@
 import type { Rule, RuleOrigin, RuleType } from '@/models/types'
 import type { StoragePort, Tx } from '@/storage'
 import { builtinRules } from '@/classify/builtinRules'
+import { planBuiltinSync } from '@/classify/builtinSync'
 import { compareRules } from '@/classify/matching'
 import type { CorrectionPlan } from '@/classify/correction'
 
@@ -11,15 +12,16 @@ export class BuiltinRuleDeleteError extends Error {
   }
 }
 
-export async function seedBuiltinRules(storage: StoragePort, now = Date.now()): Promise<number> {
-  const existing = await storage.getAll<Rule>('rules')
-  if (existing.some((r) => r.origin === 'builtin')) return 0
-
-  const rules = builtinRules(now)
-  await storage.transaction(['rules'], async (tx) => {
-    for (const r of rules) await tx.put('rules', r)
+export async function syncBuiltinRules(
+  storage: StoragePort,
+  now = Date.now(),
+): Promise<{ added: number; updated: number; removed: number }> {
+  return storage.transaction(['rules'], async (tx) => {
+    const plan = planBuiltinSync(await tx.getAll<Rule>('rules'), builtinRules(now), now)
+    for (const r of plan.put) await tx.put('rules', r)
+    for (const id of plan.remove) await tx.delete('rules', id)
+    return { added: plan.added, updated: plan.updated, removed: plan.remove.length }
   })
-  return rules.length
 }
 
 export interface RuleFilter {

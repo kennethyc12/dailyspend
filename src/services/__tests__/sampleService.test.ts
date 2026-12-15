@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import type { Photo } from '@/models/types'
 import { IndexedDbAdapter, seed } from '@/storage'
-import { seedBuiltinRules } from '@/services/ruleService'
+import { syncBuiltinRules } from '@/services/ruleService'
 import { createFromText } from '@/services/entryService'
 import { deleteSample, listSamples, saveSample } from '../sampleService'
 
@@ -27,7 +27,7 @@ beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory()
   storage = new IndexedDbAdapter()
   await seed(storage)
-  await seedBuiltinRules(storage, NOW)
+  await syncBuiltinRules(storage, NOW)
 })
 
 describe('發票樣本', () => {

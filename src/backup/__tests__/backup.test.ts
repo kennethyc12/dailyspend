@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import type { Photo, Settings, SpendRecord } from '@/models/types'
 import { IndexedDbAdapter, seed } from '@/storage'
-import { seedBuiltinRules } from '@/services/ruleService'
+import { syncBuiltinRules } from '@/services/ruleService'
 import { saveRecord } from '@/services/recordService'
 import { createFromText } from '@/services/entryService'
 import { parseCarrierCsv } from '@/parsing/carrierCsv'
@@ -204,7 +204,7 @@ describe('CSV', () => {
 describe('備份完整來回', () => {
   it('匯出後還原，紀錄、規則、類別、設定、照片位元組都一致', async () => {
     await seed(storage)
-    await seedBuiltinRules(storage, NOW)
+    await syncBuiltinRules(storage, NOW)
     await saveRecord(storage, rec({ id: 'r1', note: '第一筆' }), { photo: photo('p1') })
     await saveRecord(storage, rec({ id: 'r2', date: '2026-10-06', amount: 120 }))
 
@@ -329,7 +329,7 @@ describe('備份檔驗證', () => {
     /** 三筆正常紀錄的備份，壞資料一律放在非第一筆，才抓得到「只驗第一筆」與筆號算錯。 */
     async function threeRecords(patch: (d: Data) => void): Promise<Blob> {
       await seed(storage)
-      await seedBuiltinRules(storage)
+      await syncBuiltinRules(storage)
       for (const id of ['r1', 'r2', 'r3']) await saveRecord(storage, rec({ id }))
       return backupWithData((d) => patch(d as unknown as Data))
     }
@@ -437,7 +437,7 @@ describe('備份檔驗證', () => {
 
     it('App 自己產生的備份一定通過：手輸、載具（負數小計、小數個數）、帶照片、舊式紀錄', async () => {
       await seed(storage)
-      await seedBuiltinRules(storage)
+      await syncBuiltinRules(storage)
       const typed = await createFromText(storage, '全家 咖啡 55')
       expect(typed.ok).toBe(true)
       const parsed = parseCarrierCsv(

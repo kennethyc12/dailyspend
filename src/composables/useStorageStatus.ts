@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { getStorage, seed } from '@/storage'
-import { seedBuiltinRules } from '@/services/ruleService'
+import { syncBuiltinRules } from '@/services/ruleService'
 import { shouldRemindBackup } from '@/services/backupService'
 import type { Settings } from '@/models/types'
 import { reportError } from '@/errors/errorLog'
@@ -47,7 +47,7 @@ async function runInit() {
   const storage = getStorage()
   try {
     const loaded = await seed(storage)
-    await seedBuiltinRules(storage)
+    await syncBuiltinRules(storage)
 
     // persist() 必須在有資料之後才問，否則 Safari 幾乎必定拒絕。
     const granted = (await storage.isPersisted()) || (await storage.requestPersist())

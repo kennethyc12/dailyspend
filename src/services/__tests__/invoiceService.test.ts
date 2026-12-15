@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import type { Photo, SpendRecord } from '@/models/types'
 import { IndexedDbAdapter, seed } from '@/storage'
-import { seedBuiltinRules } from '@/services/ruleService'
+import { syncBuiltinRules } from '@/services/ruleService'
 import { parseEInvoicePayload, type RecognizedInvoice } from '@/recognize/einvoicePayload'
 import { leftQr, REAL_B_LEFT, REAL_B_RIGHT } from '@/test/fixtures'
 import { createFromInvoice } from '../invoiceService'
@@ -49,7 +49,7 @@ beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory()
   storage = new IndexedDbAdapter()
   await seed(storage)
-  await seedBuiltinRules(storage, NOW)
+  await syncBuiltinRules(storage, NOW)
 })
 
 describe('從發票存檔', () => {

@@ -3,7 +3,7 @@ import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import type { Component } from 'vue'
 import { IndexedDbAdapter, seed, setStorage } from '@/storage'
-import { seedBuiltinRules } from '@/services/ruleService'
+import { syncBuiltinRules } from '@/services/ruleService'
 import { router } from '@/router'
 import { clearErrors, useErrorLog } from '@/errors/errorLog'
 import { deferred } from '@/test/fixtures'
@@ -15,7 +15,7 @@ export async function freshStorage(): Promise<IndexedDbAdapter> {
   const storage = new IndexedDbAdapter()
   setStorage(storage)
   await seed(storage)
-  await seedBuiltinRules(storage)
+  await syncBuiltinRules(storage)
   return storage
 }
 

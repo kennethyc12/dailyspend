@@ -19,6 +19,7 @@ export interface Tx {
   put<T>(store: StoreName, value: T): Promise<StoreKey>
   get<T>(store: StoreName, id: StoreKey): Promise<T | undefined>
   getByIndex<T>(store: StoreName, index: string, key: StoreKey): Promise<T | undefined>
+  getAll<T>(store: StoreName): Promise<T[]>
   delete(store: StoreName, id: StoreKey): Promise<void>
   clear(store: StoreName): Promise<void>
 }

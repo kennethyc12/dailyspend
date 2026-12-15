@@ -12,7 +12,7 @@ import {
   listRules,
   loadActiveRules,
   recordHits,
-  seedBuiltinRules,
+  syncBuiltinRules,
   setRuleActive,
 } from '@/services/ruleService'
 import { classifyWithRules } from '../ruleClassifier'
@@ -117,6 +117,31 @@ describe('§6.2 四種情境', () => {
 })
 
 describe('§6.2 共同行為', () => {
+  const coffee = (over: Partial<Rule>) => ({ ...existing('咖啡', 'drink'), ...over })
+  const learn = (rules: Rule[], scope: { kind: 'record' } | { kind: 'item'; index: number }, items = [{ name: '咖啡' }]) =>
+    planCorrection({ merchant: '全家', items, targetCategoryId: 'food', scope, existingRules: rules, now: NOW })
+
+  it('品項剛好等於內建規則：不改內建規則，另建使用者規則', () => {
+    const builtin = coffee({ origin: 'builtin', priority: basePriority('itemKeyword', 'builtin') })
+    expect(learn([builtin], { kind: 'record' })).toMatchObject({
+      kind: 'create',
+      rule: { pattern: '咖啡', categoryId: 'food', origin: 'userCorrection' },
+    })
+  })
+
+  it('品項剛好等於停用的使用者規則：不改停用規則，另建一條', () => {
+    expect(learn([coffee({ isActive: false })], { kind: 'record' })).toMatchObject({
+      kind: 'create',
+      rule: { pattern: '咖啡', categoryId: 'food' },
+    })
+  })
+
+  it('多品項改單一品項，品名等於內建規則：另建使用者規則', () => {
+    const builtin = coffee({ origin: 'builtin', priority: basePriority('itemKeyword', 'builtin') })
+    const p = learn([builtin], { kind: 'item', index: 0 }, [{ name: '咖啡' }, { name: '三明治' }])
+    expect(p).toMatchObject({ kind: 'create', rule: { pattern: '咖啡', origin: 'userCorrection' } })
+  })
+
   it('已存在同 pattern + type 的規則 → 更新而非新增', () => {
     const plan = planCorrection({
       merchant: '全家',
@@ -204,15 +229,14 @@ describe('ruleService', () => {
     storage = new IndexedDbAdapter()
   })
 
-  it('seed 內建規則，重複呼叫不重複寫入', async () => {
-    const n = await seedBuiltinRules(storage, NOW)
-    expect(n).toBeGreaterThan(0)
-    expect(await seedBuiltinRules(storage, NOW)).toBe(0)
-    expect(await storage.count('rules')).toBe(n)
+  it('同步內建規則，重複呼叫不重複寫入', async () => {
+    expect(await syncBuiltinRules(storage, NOW)).toEqual({ added: 64, updated: 0, removed: 0 })
+    expect(await syncBuiltinRules(storage, NOW)).toEqual({ added: 0, updated: 0, removed: 0 })
+    expect(await storage.count('rules')).toBe(64)
   })
 
   it('依 type / origin / active 篩選', async () => {
-    await seedBuiltinRules(storage, NOW)
+    await syncBuiltinRules(storage, NOW)
     expect((await listRules(storage, { type: 'merchant' })).every((r) => r.type === 'merchant')).toBe(
       true,
     )
@@ -220,7 +244,7 @@ describe('ruleService', () => {
   })
 
   it('builtin 不可刪除，只能停用', async () => {
-    await seedBuiltinRules(storage, NOW)
+    await syncBuiltinRules(storage, NOW)
     const [first] = await listRules(storage, { origin: 'builtin' })
     await expect(deleteRule(storage, first!.id)).rejects.toBeInstanceOf(BuiltinRuleDeleteError)
 
@@ -263,7 +287,7 @@ describe('ruleService', () => {
   })
 
   it('recordHits 累計命中次數', async () => {
-    await seedBuiltinRules(storage, NOW)
+    await syncBuiltinRules(storage, NOW)
     const rules = await loadActiveRules(storage)
     const target = rules.find((r) => r.pattern === '咖啡')!
 

@@ -47,10 +47,7 @@ function planMerchantRule(input: CorrectionInput, merchant: string, now: number)
     .filter((r) => r.type === 'merchant' && r.origin === 'userCorrection' && ruleMatches(r, merchant))
     .sort(compareRules)[0]
   if (hit) return { kind: 'update', ruleId: hit.id, categoryId: input.targetCategoryId, updatedAt: now }
-  // 品牌可能剛好等於內建或停用規則的 pattern（例如內建的加油站品牌）：planRule 的 findExisting
-  // 不看 origin／isActive，會改掉那條。只讓它看啟用中的使用者規則，否則另建一條。
-  const own = input.existingRules.filter((r) => r.origin === 'userCorrection' && r.isActive)
-  return planRule({ ...input, existingRules: own }, 'merchant', toBrand(merchant), now)
+  return planRule(input, 'merchant', toBrand(merchant), now)
 }
 
 function findExisting(rules: Rule[], type: RuleType, pattern: string): Rule | undefined {
@@ -66,7 +63,10 @@ function planRule(
 ): CorrectionPlan {
   if (!normalizeInput(pattern)) return { kind: 'none', why: 'no_pattern' }
 
-  const existing = findExisting(input.existingRules, type, pattern)
+  // 只更新啟用中的使用者規則：內建規則每次開 App 都會依程式碼同步（改了會被蓋回），
+  // 停用的規則改了也不生效。pattern 撞到它們時另建一條使用者規則，priority 較高會贏。
+  const own = input.existingRules.filter((r) => r.origin === 'userCorrection' && r.isActive)
+  const existing = findExisting(own, type, pattern)
   if (existing) {
     return {
       kind: 'update',

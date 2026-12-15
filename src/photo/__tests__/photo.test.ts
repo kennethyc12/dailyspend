@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import type { Photo, Settings, SpendRecord } from '@/models/types'
 import { IndexedDbAdapter, migrateSettings, seed } from '@/storage'
 import { defaultSettings } from '@/storage/defaults'
-import { seedBuiltinRules } from '@/services/ruleService'
+import { syncBuiltinRules } from '@/services/ruleService'
 import {
   attachPhoto,
   createFromText,
@@ -86,7 +86,7 @@ describe('照片與紀錄', () => {
     globalThis.indexedDB = new IDBFactory()
     storage = new IndexedDbAdapter()
     await seed(storage)
-    await seedBuiltinRules(storage, NOW)
+    await syncBuiltinRules(storage, NOW)
   })
 
   async function only(): Promise<SpendRecord> {

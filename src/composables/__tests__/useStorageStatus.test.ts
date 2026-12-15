@@ -8,6 +8,7 @@ import { updateSettings } from '@/services/settingsService'
 import { deferred } from '@/test/fixtures'
 import { EMPTY_ESTIMATE, failPutOn, holdPersist, stubStorageManager } from '@/test/mountView'
 import { clearErrors, useErrorLog } from '@/errors/errorLog'
+import { builtinRules } from '@/classify/builtinRules'
 
 let storage: IndexedDbAdapter
 
@@ -38,6 +39,18 @@ function holdEstimate() {
   stubStorageManager({ estimate })
   return { estimate, release: () => est.resolve(EMPTY_ESTIMATE) }
 }
+
+describe('initStorage：內建規則', () => {
+  it('空的資料庫初始化後有全部內建規則，再初始化一次不重複', async () => {
+    stubStorageManager({ estimate: async () => EMPTY_ESTIMATE })
+    await initStorage()
+    expect(state()).toBe('ready')
+    expect(await storage.count('rules')).toBe(builtinRules(0).length)
+
+    await initStorage()
+    expect(await storage.count('rules')).toBe(builtinRules(0).length)
+  })
+})
 
 describe('initStorage：執行中再呼叫', () => {
   it('要等到排隊那一輪跑完才 resolve', async () => {
