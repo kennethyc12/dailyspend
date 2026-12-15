@@ -230,9 +230,13 @@ describe('ruleService', () => {
   })
 
   it('同步內建規則，重複呼叫不重複寫入', async () => {
-    expect(await syncBuiltinRules(storage, NOW)).toEqual({ added: 64, updated: 0, removed: 0 })
+    expect(await syncBuiltinRules(storage, NOW)).toEqual({
+      added: builtinRules(0).length,
+      updated: 0,
+      removed: 0,
+    })
     expect(await syncBuiltinRules(storage, NOW)).toEqual({ added: 0, updated: 0, removed: 0 })
-    expect(await storage.count('rules')).toBe(64)
+    expect(await storage.count('rules')).toBe(builtinRules(0).length)
   })
 
   it('依 type / origin / active 篩選', async () => {

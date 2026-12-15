@@ -107,10 +107,10 @@ describe('syncBuiltinRules（IndexedDB）', () => {
   })
 
   it('空的資料庫補上全部內建規則；再同步一次不寫入', async () => {
-    expect(await syncBuiltinRules(storage, T0)).toEqual({ added: 64, updated: 0, removed: 0 })
+    expect(await syncBuiltinRules(storage, T0)).toEqual({ added: builtinRules(0).length, updated: 0, removed: 0 })
     expect(await syncBuiltinRules(storage, NOW)).toEqual({ added: 0, updated: 0, removed: 0 })
     const all = await storage.getAll<Rule>('rules')
-    expect(all).toHaveLength(64)
+    expect(all).toHaveLength(builtinRules(0).length)
     expect(all.every((r) => r.updatedAt === T0)).toBe(true)
   })
 

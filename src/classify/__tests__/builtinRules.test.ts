@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { NEXT_BUILTIN_N, builtinRules } from '../builtinRules'
 import { defaultCategories } from '@/storage/defaults'
+import type { RuleType } from '@/models/types'
+import { classifyWithRules } from '../ruleClassifier'
 
 // 手機上已存在的 id，寫成字面值：從 SEEDS 反推的話，測試會跟著產品程式碼一起錯。
 const LEGACY: [string, string][] = [
@@ -66,14 +68,14 @@ const LEGACY: [string, string][] = [
   ['builtin-merchant-59', '中油'],
   ['builtin-merchant-60', '台塑石油'],
   ['builtin-merchant-61', '台灣大車隊'],
-  ['builtin-merchant-62', '高鐵'],
-  ['builtin-merchant-63', '台鐵'],
+  ['builtin-merchant-62', '台灣高速鐵路'],
+  ['builtin-merchant-63', '臺灣鐵路'],
 ]
 
 describe('內建規則的固定 id', () => {
   const rules = builtinRules(0)
 
-  it('既有 64 條的 id 與 pattern 對應不變', () => {
+  it('既有 64 條的 id 與 pattern 對應不變（62、63 於 R2 改名）', () => {
     const byId = new Map(rules.map((r) => [r.id, r.pattern]))
     for (const [id, pattern] of LEGACY) expect(byId.get(id), id).toBe(pattern)
   })
@@ -95,5 +97,114 @@ describe('內建規則的固定 id', () => {
   it('類別都存在', () => {
     const ids = new Set(defaultCategories(0).map((c) => c.id))
     for (const r of rules) expect(ids.has(r.categoryId), r.pattern).toBe(true)
+  })
+})
+
+// R2（2026-12-16）加的規則，部署後也是手機上已存在的 id。
+const R2: [string, RuleType, string, string][] = [
+  ['builtin-itemKeyword-64', 'itemKeyword', '烏龍', 'drink'],
+  ['builtin-itemKeyword-65', 'itemKeyword', '金萱', 'drink'],
+  ['builtin-itemKeyword-66', 'itemKeyword', '紅萱', 'drink'],
+  ['builtin-itemKeyword-67', 'itemKeyword', '麥茶', 'drink'],
+  ['builtin-itemKeyword-68', 'itemKeyword', '奶綠', 'drink'],
+  ['builtin-itemKeyword-69', 'itemKeyword', '氣泡水', 'drink'],
+  ['builtin-itemKeyword-70', 'itemKeyword', '茉莉', 'drink'],
+  ['builtin-itemKeyword-71', 'itemKeyword', '多多', 'drink'],
+  ['builtin-itemKeyword-72', 'itemKeyword', '飲料', 'drink'],
+  ['builtin-itemKeyword-73', 'itemKeyword', '飲品', 'drink'],
+  ['builtin-itemKeyword-74', 'itemKeyword', '茶飲', 'drink'],
+  ['builtin-itemKeyword-75', 'itemKeyword', '西米露', 'drink'],
+  ['builtin-itemKeyword-76', 'itemKeyword', '冰美', 'drink'],
+  ['builtin-itemKeyword-77', 'itemKeyword', '熱美', 'drink'],
+  ['builtin-itemKeyword-78', 'itemKeyword', '餐飲-茶飲', 'drink'],
+  ['builtin-itemKeyword-79', 'itemKeyword', '烏龍麵', 'food'],
+  ['builtin-itemKeyword-80', 'itemKeyword', '雞塊', 'food'],
+  ['builtin-itemKeyword-81', 'itemKeyword', '雞腿', 'food'],
+  ['builtin-itemKeyword-82', 'itemKeyword', '雞翅', 'food'],
+  ['builtin-itemKeyword-83', 'itemKeyword', '脆雞', 'food'],
+  ['builtin-itemKeyword-84', 'itemKeyword', '薯條', 'food'],
+  ['builtin-itemKeyword-85', 'itemKeyword', '玉米湯', 'food'],
+  ['builtin-itemKeyword-86', 'itemKeyword', '可頌', 'food'],
+  ['builtin-itemKeyword-87', 'itemKeyword', '泡芙', 'food'],
+  ['builtin-itemKeyword-88', 'itemKeyword', '軟法', 'food'],
+  ['builtin-itemKeyword-89', 'itemKeyword', '奶酪', 'food'],
+  ['builtin-itemKeyword-90', 'itemKeyword', '冰棒', 'food'],
+  ['builtin-itemKeyword-91', 'itemKeyword', '霜淇淋', 'food'],
+  ['builtin-itemKeyword-92', 'itemKeyword', '蛋黃酥', 'food'],
+  ['builtin-itemKeyword-93', 'itemKeyword', '捲餅', 'food'],
+  ['builtin-itemKeyword-94', 'itemKeyword', '拌飯', 'food'],
+  ['builtin-itemKeyword-95', 'itemKeyword', '涼麵', 'food'],
+  ['builtin-itemKeyword-96', 'itemKeyword', '白飯', 'food'],
+  ['builtin-itemKeyword-97', 'itemKeyword', '黑輪', 'food'],
+  ['builtin-itemKeyword-98', 'itemKeyword', '餐飲', 'food'],
+  ['builtin-itemKeyword-99', 'itemKeyword', '食品', 'food'],
+  ['builtin-itemKeyword-100', 'itemKeyword', '耳塞', 'medical'],
+  ['builtin-itemKeyword-101', 'itemKeyword', 'CD)', 'fun'],
+  ['builtin-itemKeyword-102', 'itemKeyword', '專輯', 'fun'],
+  ['builtin-itemKeyword-103', 'itemKeyword', '耳機', 'fun'],
+  ['builtin-itemKeyword-104', 'itemKeyword', '臨停', 'transport'],
+  ['builtin-itemKeyword-105', 'itemKeyword', '洗車', 'transport'],
+  ['builtin-itemKeyword-106', 'itemKeyword', '租借費', 'transport'],
+  ['builtin-itemKeyword-107', 'itemKeyword', '手續費', 'other'],
+  ['builtin-itemKeyword-108', 'itemKeyword', '處理費', 'other'],
+  ['builtin-itemKeyword-109', 'itemKeyword', '健身房', 'other'],
+  ['builtin-itemKeyword-110', 'itemKeyword', '羽球場', 'other'],
+  ['builtin-itemKeyword-111', 'itemKeyword', '月租費', 'subscription'],
+  ['builtin-itemKeyword-112', 'itemKeyword', 'Digital Storage', 'subscription'],
+  ['builtin-itemKeyword-113', 'itemKeyword', 'YouTube', 'subscription'],
+  ['builtin-merchant-114', 'merchant', 'Anthropic', 'subscription'],
+  ['builtin-merchant-115', 'merchant', '威摩', 'transport'],
+]
+
+describe('R2 新規則', () => {
+  const rules = builtinRules(0)
+  const classify = (merchant: string | null, items: string[]) =>
+    classifyWithRules({ merchant, items: items.map((name) => ({ name })) }, rules)
+
+  it('id、類型、pattern、類別與字面表一致，總數 = 既有 + R2', () => {
+    const byId = new Map(rules.map((r) => [r.id, r]))
+    for (const [id, type, pattern, categoryId] of R2) {
+      expect(byId.get(id), id).toMatchObject({ type, pattern, categoryId })
+    }
+    expect(rules).toHaveLength(LEGACY.length + R2.length)
+  })
+
+  it.each(R2)('%s「%s %s」能分到自己的類別', (_id, type, pattern, categoryId) => {
+    const name = pattern === 'CD)' ? '爵士名盤 (CD)' : pattern
+    const out = type === 'merchant' ? classify(name, []) : classify(null, [name])
+    expect(out.categoryId).toBe(categoryId)
+  })
+
+  it.each([
+    ['凍頂烏龍茶', 'drink'],
+    ['豚骨烏龍麵', 'food'],
+    ['某某茶坊-餐飲-茶飲', 'drink'],
+    ['某某美食-餐飲-餐飲', 'food'],
+    ['爵士名盤 (CD)', 'fun'],
+    ['行動月租費', 'subscription'],
+  ])('品項「%s」→ %s', (name, categoryId) => {
+    expect(classify(null, [name]).categoryId).toBe(categoryId)
+  })
+
+  it('「CD」不會中英數字串裡的 cd', () => {
+    expect(classify(null, ['ABCD 轉接頭'])).toMatchObject({
+      categoryId: null,
+      pendingReasons: ['no_category_match'],
+    })
+  })
+
+  it('店名含車站名的分店不會被當成交通', () => {
+    expect(classify('某某速食股份有限公司高鐵站分公司', ['不明物'])).toMatchObject({
+      categoryId: null,
+      pendingReasons: ['no_category_match'],
+    })
+  })
+
+  it.each([
+    ['台灣高速鐵路股份有限公司', 'transport'],
+    ['國營臺灣鐵路股份有限公司', 'transport'],
+    ['Anthropic PBC', 'subscription'],
+  ])('店家「%s」→ %s', (merchant, categoryId) => {
+    expect(classify(merchant, []).categoryId).toBe(categoryId)
   })
 })
