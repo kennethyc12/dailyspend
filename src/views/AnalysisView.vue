@@ -11,6 +11,7 @@ import { handleError } from '@/errors/handleError'
 import { updateSettings } from '@/services/settingsService'
 import FindingItem from '@/components/FindingItem.vue'
 import { ValidationError } from '@/services/entryService'
+import { anchorOf, dataUntil, defaultMonth, monthOptions } from '@/views/analysisPeriod'
 
 const storage = getStorage()
 const { records, categories } = useRecords()
@@ -19,6 +20,8 @@ const settings = shallowRef<Settings | null>(null)
 const showThresholds = ref(false)
 const errorMsg = ref<string | null>(null)
 const today = todayIso()
+/** 使用者選過才有值；records 重新載入時不會被預設值蓋掉。 */
+const pickedMonth = ref<string | null>(null)
 
 onMounted(async () => {
   await initStorage()
@@ -26,11 +29,36 @@ onMounted(async () => {
   settings.value = (await storage.get<Settings>('settings', 'settings')) ?? null
 })
 
+const options = computed(() => monthOptions(records.value, today))
+const month = computed({
+  get: () => pickedMonth.value ?? defaultMonth(records.value, today),
+  set: (v: string) => {
+    pickedMonth.value = v
+  },
+})
+const anchor = computed(() => anchorOf(month.value, today))
+const until = computed(() => dataUntil(records.value, anchor.value))
+
 const result = computed(() =>
   settings.value
-    ? analyze(records.value, categories.value, settings.value.thresholds, today)
+    ? analyze(
+        records.value.filter((r) => r.date <= anchor.value),
+        categories.value,
+        settings.value.thresholds,
+        anchor.value,
+        Date.now(),
+        { period: anchor.value === today ? 'current' : 'past' },
+      )
     : null,
 )
+
+function monthLabel(key: string): string {
+  return `${key.slice(0, 4)} 年 ${Number(key.slice(5, 7))} 月`
+}
+
+function shortDate(iso: string): string {
+  return `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+}
 
 const others = computed(() => {
   const picked = new Set(result.value?.suggestions ?? [])
@@ -104,6 +132,14 @@ function thresholdValue(path: ThresholdField['path']): number {
     <p v-if="errorMsg" class="result warn">{{ errorMsg }}</p>
 
     <template v-if="result">
+      <label class="field period">
+        <span>分析月份</span>
+        <select v-model="month">
+          <option v-for="m in options" :key="m" :value="m">{{ monthLabel(m) }}</option>
+        </select>
+      </label>
+      <p v-if="until" class="hint">資料到 {{ shortDate(until) }}</p>
+
       <section v-if="result.suggestions.length" class="panel">
         <h2>可以考慮減少的支出</h2>
         <p class="hint">依「每月等值金額」排序，不同性質的支出才能互相比較。</p>
@@ -196,6 +232,20 @@ function thresholdValue(path: ThresholdField['path']): number {
   gap: var(--space-3);
   margin-top: var(--space-2);
   font-size: 13px;
+}
+
+.period {
+  margin-bottom: var(--space-1);
+  font-size: 15px;
+}
+
+.field select {
+  padding: var(--space-2);
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-size: 16px;
 }
 
 .field input {

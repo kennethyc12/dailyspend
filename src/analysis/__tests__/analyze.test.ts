@@ -224,6 +224,73 @@ describe('月對月暴增（§8.1）', () => {
   })
 })
 
+describe('月對月：基準日是月底時比上月整月', () => {
+  function growth(records: SpendRecord[], today: string) {
+    return run(records, today).findings.find((x) => x.kind === 'monthGrowth')
+  }
+
+  it('11/30 比 10/1–31，上月最後一天算進去', () => {
+    const f = growth(
+      [
+        rec({ date: '2026-11-10', amount: 3000, categoryId: 'fun' }),
+        rec({ date: '2026-10-31', amount: 1000, categoryId: 'fun' }),
+      ],
+      '2026-11-30',
+    )!
+    expect(f.title).toBe('娛樂：+200%')
+    expect(f.detail).toContain('11-01–11-30 vs 10-01–10-31')
+    expect(f.detail).not.toContain('已對齊')
+  })
+
+  it('跨年：1/31 比去年 12 月整月', () => {
+    const f = growth(
+      [
+        rec({ date: '2027-01-10', amount: 4000, categoryId: 'fun' }),
+        rec({ date: '2026-12-31', amount: 1000, categoryId: 'fun' }),
+      ],
+      '2027-01-31',
+    )!
+    expect(f.detail).toContain('01-01–01-31 vs 12-01–12-31')
+    expect(f.detail).toContain('$1000 → $4000')
+  })
+
+  it('月中仍是同期：3/30 比 2 月只能比到 2/28 並標註', () => {
+    const f = growth(
+      [
+        rec({ date: '2026-03-30', amount: 5000, categoryId: 'fun' }),
+        rec({ date: '2026-02-10', amount: 1000, categoryId: 'fun' }),
+      ],
+      '2026-03-30',
+    )!
+    expect(f.detail).toContain('03-01–03-30 vs 02-01–02-28')
+    expect(f.detail).toContain('已對齊至 02-28')
+  })
+
+  it('月底前一天仍是同期：11/29 比 10/1–29，10/30 不算', () => {
+    const f = growth(
+      [
+        rec({ date: '2026-11-10', amount: 3000, categoryId: 'fun' }),
+        rec({ date: '2026-10-30', amount: 1000, categoryId: 'fun' }),
+      ],
+      '2026-11-29',
+    )!
+    expect(f.title).toBe('娛樂：新增')
+    expect(f.detail).toContain('11-01–11-29 vs 10-01–10-29')
+  })
+
+  it('2/28 比 1 月整月，不標對齊', () => {
+    const f = growth(
+      [
+        rec({ date: '2026-02-10', amount: 3000, categoryId: 'fun' }),
+        rec({ date: '2026-01-31', amount: 1000, categoryId: 'fun' }),
+      ],
+      '2026-02-28',
+    )!
+    expect(f.detail).toContain('02-01–02-28 vs 01-01–01-31')
+    expect(f.detail).not.toContain('已對齊')
+  })
+})
+
 describe('同類重複購買', () => {
   it('相同品項達次數門檻就命中，金額標記為估算', () => {
     const records = [
@@ -351,6 +418,34 @@ describe('§8.4 冷啟動', () => {
   it('上月完全沒紀錄時說下個月開始可比較', () => {
     const r = run([rec({ date: '2026-10-10' })], '2026-10-20')
     expect(r.insufficient.find((i) => i.kind === 'monthGrowth')!.message).toContain('下個月')
+  })
+})
+
+describe('過去月份的資料不足措辭', () => {
+  const PAST = { period: 'past' } as const
+
+  it('四條規則都說該期間資料不足，不說再記', () => {
+    const r = analyze([], CATEGORIES, T, '2026-09-30', 0, PAST)
+    const msg = (kind: string) => r.insufficient.find((i) => i.kind === kind)!.message
+    expect(msg('smallFrequent')).toBe('該期間資料不足（少 10 筆），無法分析高頻小額')
+    expect(msg('repeatPurchase')).toBe('該期間資料不足（少 5 筆），無法分析重複購買')
+    expect(msg('subscription')).toBe('該期間資料不足（少 90 天），無法偵測訂閱')
+    expect(msg('monthGrowth')).toBe('上個月沒有紀錄，無法比較')
+    expect(r.insufficient.some((i) => i.message.includes('再記'))).toBe(false)
+  })
+
+  it('訂閱的天數以基準日計', () => {
+    const r = analyze([rec({ date: '2026-09-01' })], CATEGORIES, T, '2026-09-30', 0, PAST)
+    expect(r.insufficient.find((i) => i.kind === 'subscription')!.message).toBe(
+      '該期間資料不足（少 61 天），無法偵測訂閱',
+    )
+  })
+
+  it('省略 period 時維持當月措辭', () => {
+    const r = analyze([], CATEGORIES, T, '2026-09-30', 0)
+    expect(r.insufficient.find((i) => i.kind === 'smallFrequent')!.message).toBe('再記 10 筆就能分析高頻小額')
+    expect(r.insufficient.find((i) => i.kind === 'subscription')!.message).toBe('還需 90 天資料才能偵測訂閱')
+    expect(r.insufficient.find((i) => i.kind === 'monthGrowth')!.message).toBe('上個月沒有紀錄，下個月開始可比較')
   })
 })
 

@@ -51,17 +51,21 @@ function smallFrequent(
   categories: Category[],
   t: Thresholds['smallFrequent'],
   today: string,
+  past: boolean,
 ): { findings: Finding[]; insufficient: InsufficientData[] } {
   const w = recentWindow(today, t.windowDays)
   const inRange = records.filter((r) => inWindow(r.date, w))
 
   if (inRange.length < 10) {
+    const short = 10 - inRange.length
     return {
       findings: [],
       insufficient: [
         {
           kind: 'smallFrequent',
-          message: `再記 ${10 - inRange.length} 筆就能分析高頻小額`,
+          message: past
+            ? `該期間資料不足（少 ${short} 筆），無法分析高頻小額`
+            : `再記 ${short} 筆就能分析高頻小額`,
         },
       ],
     }
@@ -127,24 +131,24 @@ function subscription(
   records: SpendRecord[],
   t: Thresholds['subscription'],
   today: string,
+  past: boolean,
 ): { findings: Finding[]; insufficient: InsufficientData[] } {
-  if (records.length === 0) {
-    return {
-      findings: [],
-      insufficient: [
-        { kind: 'subscription', message: `還需 ${t.minMonths * 30} 天資料才能偵測訂閱` },
-      ],
-    }
-  }
-
-  const earliest = records.reduce((a, r) => (r.date < a ? r.date : a), records[0]!.date)
-  const spanDays = daysBetween(earliest, today)
   const needDays = t.minMonths * 30
+  const spanDays =
+    records.length === 0
+      ? 0
+      : daysBetween(records.reduce((a, r) => (r.date < a ? r.date : a), records[0]!.date), today)
   if (spanDays < needDays) {
+    const short = needDays - spanDays
     return {
       findings: [],
       insufficient: [
-        { kind: 'subscription', message: `還需 ${needDays - spanDays} 天資料才能偵測訂閱` },
+        {
+          kind: 'subscription',
+          message: past
+            ? `該期間資料不足（少 ${short} 天），無法偵測訂閱`
+            : `還需 ${short} 天資料才能偵測訂閱`,
+        },
       ],
     }
   }
@@ -203,6 +207,7 @@ function monthGrowth(
   categories: Category[],
   t: Thresholds['monthGrowth'],
   today: string,
+  past: boolean,
 ): { findings: Finding[]; insufficient: InsufficientData[] } {
   const { y, m, d } = parseIso(today)
   if (d < t.minDaysThisMonth) {
@@ -216,9 +221,10 @@ function monthGrowth(
 
   const prevY = m === 1 ? y - 1 : y
   const prevM = m === 1 ? 12 : m - 1
-  // 上月天數不足時對齊到月底（3/31 比 2 月只能比到 2/28）。
-  const prevD = Math.min(d, daysInMonth(prevY, prevM))
-  const aligned = prevD !== d
+  // 基準日是月底時比上月整月（11/30 對 10/1–31）；否則比上月同期，上月天數不足時對齊到月底（3/30 比 2 月只能比到 2/28）。
+  const isMonthEnd = d === daysInMonth(y, m)
+  const prevD = isMonthEnd ? daysInMonth(prevY, prevM) : Math.min(d, daysInMonth(prevY, prevM))
+  const aligned = prevD < d
 
   const cur: Window = { from: toIso(y, m, 1), to: toIso(y, m, d), days: d }
   const prev: Window = { from: toIso(prevY, prevM, 1), to: toIso(prevY, prevM, prevD), days: prevD }
@@ -229,7 +235,12 @@ function monthGrowth(
   if (!records.some((r) => monthKey(r.date) === prevMonthKey)) {
     return {
       findings: [],
-      insufficient: [{ kind: 'monthGrowth', message: '上個月沒有紀錄，下個月開始可比較' }],
+      insufficient: [
+        {
+          kind: 'monthGrowth',
+          message: past ? '上個月沒有紀錄，無法比較' : '上個月沒有紀錄，下個月開始可比較',
+        },
+      ],
     }
   }
 
@@ -279,15 +290,22 @@ function repeatPurchase(
   records: SpendRecord[],
   t: Thresholds['repeatPurchase'],
   today: string,
+  past: boolean,
 ): { findings: Finding[]; insufficient: InsufficientData[] } {
   const w = recentWindow(today, t.windowDays)
   const inRange = records.filter((r) => inWindow(r.date, w))
 
   if (inRange.length < 5) {
+    const short = 5 - inRange.length
     return {
       findings: [],
       insufficient: [
-        { kind: 'repeatPurchase', message: `再記 ${5 - inRange.length} 筆就能分析重複購買` },
+        {
+          kind: 'repeatPurchase',
+          message: past
+            ? `該期間資料不足（少 ${short} 筆），無法分析重複購買`
+            : `再記 ${short} 筆就能分析重複購買`,
+        },
       ],
     }
   }
@@ -336,18 +354,25 @@ function repeatPurchase(
 
 // ─── 入口 ────────────────────────────────────────────────────────────────────
 
+export interface AnalyzeOptions {
+  /** past：看過去的月份，「再記 N 筆」沒有意義，改說該期間資料不足。 */
+  period?: 'current' | 'past'
+}
+
 export function analyze(
   records: SpendRecord[],
   categories: Category[],
   thresholds: Thresholds,
   today: string,
   now = Date.now(),
+  opts: AnalyzeOptions = {},
 ): AnalysisResult {
+  const past = opts.period === 'past'
   const parts = [
-    smallFrequent(records, categories, thresholds.smallFrequent, today),
-    subscription(records, thresholds.subscription, today),
-    monthGrowth(records, categories, thresholds.monthGrowth, today),
-    repeatPurchase(records, thresholds.repeatPurchase, today),
+    smallFrequent(records, categories, thresholds.smallFrequent, today, past),
+    subscription(records, thresholds.subscription, today, past),
+    monthGrowth(records, categories, thresholds.monthGrowth, today, past),
+    repeatPurchase(records, thresholds.repeatPurchase, today, past),
   ]
 
   const findings = parts

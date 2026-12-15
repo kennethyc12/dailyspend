@@ -380,3 +380,81 @@ describe('分析頁：佐證紀錄（B6b）', () => {
     expect(evidenceButton(wrapper, '高頻小額 · 依據：10 筆紀錄').attributes('aria-expanded')).toBe('false')
   })
 })
+
+describe('分析頁：分析月份（A1）', () => {
+  const thisMonth = todayIso().slice(0, 7)
+  const month = (back: number) => shiftMonthKey(thisMonth, -back)
+
+  /** 每筆用固定日推月份：−1 月以前的日期一定在今天以前，月初月底執行結果一樣。 */
+  async function seed(rows: Array<{ merchant: string; amount: number; date: string; categoryId?: string }>) {
+    for (let i = 0; i < rows.length; i++) await createFromText(storage(), `店 ${i + 1}`)
+    const created = await storage().getAll<SpendRecord>('records')
+    for (const [i, row] of rows.entries()) {
+      await storage().put('records', { ...created[i]!, categoryId: 'fun', ...row })
+    }
+  }
+
+  async function open() {
+    const wrapper = await mountView(AnalysisView, '/analysis')
+    await waitForText(wrapper, '分析月份')
+    return wrapper
+  }
+
+  it('最新紀錄在上個月時預設看上個月，月對月比上上月整月', async () => {
+    await seed([
+      { merchant: '甲', amount: 1000, date: `${month(2)}-10` },
+      { merchant: '乙', amount: 3000, date: `${month(1)}-10` },
+    ])
+    const wrapper = await open()
+
+    expect(field(wrapper, '分析月份').element.value).toBe(month(1))
+    const label = (key: string) => `${key.slice(0, 4)} 年 ${Number(key.slice(5))} 月`
+    expect(wrapper.findAll('option').map((o) => o.text())).toEqual([month(0), month(1), month(2)].map(label))
+    expect(wrapper.text()).toContain(`資料到 ${Number(month(1).slice(5))}/10`)
+    await waitForText(wrapper, '娛樂：+200%')
+  })
+
+  it('選過去月份時，之後的紀錄不會讓訂閱消失', async () => {
+    await seed([
+      ...[4, 3, 2, 1, 0].map((back) => ({ merchant: '網飛', amount: 390, date: `${month(back)}-01` })),
+      { merchant: '舊店', amount: 50, date: `${month(6)}-15` },
+    ])
+    const wrapper = await open()
+    await field(wrapper, '分析月份').setValue(month(2))
+
+    await waitForText(wrapper, '網飛：連續 3 個月固定支出')
+  })
+
+  it('選了月份後改門檻，仍是剛選的月份', async () => {
+    await seed([
+      { merchant: '甲', amount: 1000, date: `${month(2)}-10` },
+      { merchant: '乙', amount: 3000, date: `${month(1)}-10` },
+    ])
+    const wrapper = await open()
+    await field(wrapper, '分析月份').setValue(month(2))
+    await button(wrapper, '調整判斷門檻 ▸').trigger('click')
+    await field(wrapper, '建議條數').setValue('5')
+    await vi.waitFor(async () =>
+      expect((await storage().get<Settings>('settings', 'settings'))!.thresholds.suggestion.topN).toBe(5),
+    )
+
+    expect(field(wrapper, '分析月份').element.value).toBe(month(2))
+  })
+
+  it('最新紀錄在當月時看當月，資料不足仍叫人再記', async () => {
+    await seed([{ merchant: '甲', amount: 100, date: todayIso() }])
+    const wrapper = await open()
+
+    expect(field(wrapper, '分析月份').element.value).toBe(thisMonth)
+    await waitForText(wrapper, '再記 9 筆就能分析高頻小額')
+    expect(wrapper.text()).not.toContain('該期間資料不足')
+  })
+
+  it('過去月份資料不足時說該期間資料不足，不叫人再記', async () => {
+    await seed([{ merchant: '甲', amount: 100, date: `${month(1)}-10` }])
+    const wrapper = await open()
+
+    await waitForText(wrapper, '該期間資料不足（少 9 筆），無法分析高頻小額')
+    expect(wrapper.text()).not.toContain('再記')
+  })
+})
