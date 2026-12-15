@@ -208,7 +208,7 @@ function monthGrowth(
   t: Thresholds['monthGrowth'],
   today: string,
   past: boolean,
-): { findings: Finding[]; insufficient: InsufficientData[] } {
+): { findings: Finding[]; insufficient: InsufficientData[]; largeExpenseIds: string[] } {
   const { y, m, d } = parseIso(today)
   if (d < t.minDaysThisMonth) {
     return {
@@ -216,6 +216,7 @@ function monthGrowth(
       insufficient: [
         { kind: 'monthGrowth', message: `本月還需 ${t.minDaysThisMonth - d} 天資料才能比較` },
       ],
+      largeExpenseIds: [],
     }
   }
 
@@ -229,10 +230,15 @@ function monthGrowth(
   const cur: Window = { from: toIso(y, m, 1), to: toIso(y, m, d), days: d }
   const prev: Window = { from: toIso(prevY, prevM, 1), to: toIso(prevY, prevM, prevD), days: prevD }
 
+  // 單筆大額（修車、買家電）會讓整個類別看起來暴增，本期與上期都不算；
+  // 只排本期的話，下個月拿這個月比時上期仍含大額，成長會被壓住。
+  const isLarge = (r: SpendRecord) => r.amount >= t.largeAmount
+
   // 門檻看的是「上月整月有沒有紀錄」（§8.4 的字面），比較用的才是對齊區間。
   // 若門檻也用對齊區間，9/25 才花錢的情況會顯示「上個月沒有紀錄」——那是錯的。
+  // 只有大額不算有紀錄：排除後上期是空的，每個類別都會變成「新增」。
   const prevMonthKey = `${prevY}-${String(prevM).padStart(2, '0')}`
-  if (!records.some((r) => monthKey(r.date) === prevMonthKey)) {
+  if (!records.some((r) => monthKey(r.date) === prevMonthKey && !isLarge(r))) {
     return {
       findings: [],
       insufficient: [
@@ -241,13 +247,18 @@ function monthGrowth(
           message: past ? '上個月沒有紀錄，無法比較' : '上個月沒有紀錄，下個月開始可比較',
         },
       ],
+      largeExpenseIds: [],
     }
   }
 
-  const prevRecords = records.filter((r) => inWindow(r.date, prev))
+  const curAll = records.filter((r) => inWindow(r.date, cur))
+  const prevAll = records.filter((r) => inWindow(r.date, prev))
+  const curRecords = curAll.filter((r) => !isLarge(r))
+  const prevRecords = prevAll.filter((r) => !isLarge(r))
+  const curLarge = curAll.filter(isLarge)
+  const prevLarge = prevAll.filter(isLarge)
 
   const sum = (rs: SpendRecord[]) => rs.reduce((s, r) => s + r.amount, 0)
-  const curRecords = records.filter((r) => inWindow(r.date, cur))
   const ids = new Set<string | null>([
     ...curRecords.map((r) => r.categoryId),
     ...prevRecords.map((r) => r.categoryId),
@@ -271,17 +282,26 @@ function monthGrowth(
     if (!isNew && (delta / prevSum) * 100 < t.growthPct) continue
 
     const pct = isNew ? '新增' : `+${Math.round((delta / prevSum) * 100)}%`
+    const largeNote = noteOf(
+      curLarge.filter((r) => r.categoryId === categoryId).length,
+      prevLarge.filter((r) => r.categoryId === categoryId).length,
+    )
     findings.push({
       kind: 'monthGrowth',
       title: `${nameOf(categories, categoryId)}：${pct}`,
-      detail: `${range}，$${prevSum} → $${curSum}（增加 $${delta}）${alignNote}`,
+      detail: `${range}，$${prevSum} → $${curSum}（增加 $${delta}）${alignNote}${largeNote}`,
       monthlyEquivalent: perMonth(delta, cur.days),
       estimated: false,
       evidence: { recordIds: inCur.map((r) => r.id) },
     })
   }
 
-  return { findings, insufficient: [] }
+  return { findings, insufficient: [], largeExpenseIds: curLarge.map((r) => r.id) }
+}
+
+function noteOf(cur: number, prev: number): string {
+  const parts = [cur > 0 ? `本期 ${cur} 筆` : '', prev > 0 ? `上期 ${prev} 筆` : ''].filter(Boolean)
+  return parts.length ? `（不含單筆大額：${parts.join('、')}）` : ''
 }
 
 // ─── 同類重複購買 ────────────────────────────────────────────────────────────
@@ -368,10 +388,11 @@ export function analyze(
   opts: AnalyzeOptions = {},
 ): AnalysisResult {
   const past = opts.period === 'past'
+  const growth = monthGrowth(records, categories, thresholds.monthGrowth, today, past)
   const parts = [
     smallFrequent(records, categories, thresholds.smallFrequent, today, past),
     subscription(records, thresholds.subscription, today, past),
-    monthGrowth(records, categories, thresholds.monthGrowth, today, past),
+    growth,
     repeatPurchase(records, thresholds.repeatPurchase, today, past),
   ]
 
@@ -383,6 +404,7 @@ export function analyze(
     findings,
     suggestions: findings.slice(0, thresholds.suggestion.topN),
     insufficient: parts.flatMap((p) => p.insufficient),
+    largeExpenses: growth.largeExpenseIds,
     caveats: records.length > 0 ? [MERCHANT_CAVEAT] : [],
     today,
     generatedAt: now,

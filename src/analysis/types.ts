@@ -34,6 +34,8 @@ export interface AnalysisResult {
   /** 依 monthlyEquivalent 取前 topN 條。 */
   suggestions: Finding[]
   insufficient: InsufficientData[]
+  /** 月對月本期被排除的單筆大額紀錄 id；沒有月對月（天數不足、上月沒紀錄）時為空。 */
+  largeExpenses: string[]
   /** 規則型分析的已知限制，直接攤在 UI 上（§8.2）。 */
   caveats: string[]
   today: string

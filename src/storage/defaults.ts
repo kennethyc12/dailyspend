@@ -33,7 +33,7 @@ export function defaultSettings(now = Date.now()): Settings {
     thresholds: {
       smallFrequent: { windowDays: 30, smallAmount: 150, minCount: 8 },
       subscription: { minMonths: 3, amountVariancePct: 10, maxMonthlyOccurrences: 2 },
-      monthGrowth: { growthPct: 50, minDelta: 1000, minDaysThisMonth: 7 },
+      monthGrowth: { growthPct: 50, minDelta: 1000, minDaysThisMonth: 7, largeAmount: 10000 },
       repeatPurchase: { windowDays: 14, minRepeat: 3 },
       suggestion: { topN: 3 },
     },
@@ -66,7 +66,12 @@ export const THRESHOLD_RANGES: {
   // minMonths 0 會讓沒有進行中區段的店家走到空陣列而當掉
   subscription: { minMonths: { min: 2 }, amountVariancePct: { min: 0 }, maxMonthlyOccurrences: { min: 1 } },
   // 紀錄金額恆 ≥ 0，minDelta ≥ 1 保證本期有紀錄、evidence 不會是空的
-  monthGrowth: { growthPct: { min: 0 }, minDelta: { min: 1 }, minDaysThisMonth: { min: 1, max: 28 } },
+  monthGrowth: {
+    growthPct: { min: 0 },
+    minDelta: { min: 1 },
+    minDaysThisMonth: { min: 1, max: 28 },
+    largeAmount: { min: 1 },
+  },
   repeatPurchase: { windowDays: { min: 1, max: 365 }, minRepeat: { min: 2 } },
   suggestion: { topN: { min: 1 } },
 }

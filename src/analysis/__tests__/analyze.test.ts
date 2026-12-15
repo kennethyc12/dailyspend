@@ -291,6 +291,99 @@ describe('月對月：基準日是月底時比上月整月', () => {
   })
 })
 
+describe('月對月：單筆大額', () => {
+  const fun = (date: string, amount: number) => rec({ date, amount, categoryId: 'fun' })
+  const growthOf = (r: ReturnType<typeof run>, title: string) =>
+    r.findings.find((f) => f.kind === 'monthGrowth' && f.title.startsWith(title))
+
+  it('本期的大額不讓類別看起來暴增，另外列出', () => {
+    const big = fun('2026-10-06', 20000)
+    const r = run([fun('2026-09-05', 1000), fun('2026-10-05', 1500), big])
+
+    expect(growthOf(r, '娛樂')).toBeUndefined()
+    expect(r.largeExpenses).toEqual([big.id])
+  })
+
+  it('上期的大額不再壓住這個月的成長，只寫在註記', () => {
+    const r = run([fun('2026-09-05', 1000), fun('2026-09-06', 20000), fun('2026-10-05', 3000)])
+
+    const f = growthOf(r, '娛樂')!
+    expect(f.title).toBe('娛樂：+200%')
+    expect(f.detail).toContain('$1000 → $3000')
+    expect(f.detail).toContain('（不含單筆大額：上期 1 筆）')
+    expect(r.largeExpenses).toEqual([])
+  })
+
+  it('兩期都有大額時註記兩期，依據不含大額', () => {
+    const kept = fun('2026-10-05', 3000)
+    const r = run([fun('2026-09-05', 1000), fun('2026-09-06', 20000), kept, fun('2026-10-06', 30000)])
+
+    const f = growthOf(r, '娛樂')!
+    expect(f.detail).toContain('（不含單筆大額：本期 1 筆、上期 1 筆）')
+    expect(f.evidence.recordIds).toEqual([kept.id])
+  })
+
+  it('註記只算該類別的大額', () => {
+    const r = run([
+      fun('2026-09-05', 1000),
+      fun('2026-10-05', 3000),
+      fun('2026-10-06', 20000),
+      rec({ date: '2026-09-05', amount: 1000, categoryId: 'home' }),
+      rec({ date: '2026-10-05', amount: 3000, categoryId: 'home' }),
+    ])
+
+    expect(growthOf(r, '娛樂')!.detail).toContain('（不含單筆大額：本期 1 筆）')
+    expect(growthOf(r, '居家')!.detail).not.toContain('不含單筆大額')
+  })
+
+  it('沒有大額時不加註記', () => {
+    const r = run([fun('2026-09-05', 1000), fun('2026-10-05', 3000)])
+
+    expect(growthOf(r, '娛樂')!.detail).not.toContain('不含單筆大額')
+    expect(r.largeExpenses).toEqual([])
+  })
+
+  it('剛好等於門檻算大額，少 1 元不算', () => {
+    const at = fun('2026-10-06', 10000)
+    const below = fun('2026-10-07', 9999)
+    const r = run([fun('2026-09-05', 1000), at, below])
+
+    expect(r.largeExpenses).toEqual([at.id])
+  })
+
+  it('門檻可以調整', () => {
+    const big = fun('2026-10-06', 6000)
+    const t = { ...T, monthGrowth: { ...T.monthGrowth, largeAmount: 5000 } }
+    const r = run([fun('2026-09-05', 1000), big], TODAY, t)
+
+    expect(r.largeExpenses).toEqual([big.id])
+  })
+
+  it('上月只有大額時視為上月沒有紀錄，不列大額', () => {
+    const r = run([fun('2026-09-05', 20000), fun('2026-10-05', 20000), fun('2026-10-06', 500)])
+
+    expect(r.insufficient.find((i) => i.kind === 'monthGrowth')!.message).toBe(
+      '上個月沒有紀錄，下個月開始可比較',
+    )
+    expect(r.findings.some((f) => f.kind === 'monthGrowth')).toBe(false)
+    expect(r.largeExpenses).toEqual([])
+  })
+
+  it('沒有類別的大額也列出', () => {
+    const big = rec({ date: '2026-10-06', amount: 20000, categoryId: null })
+    const r = run([fun('2026-09-05', 1000), big])
+
+    expect(r.largeExpenses).toEqual([big.id])
+  })
+
+  it('本月天數不足時不列大額', () => {
+    const r = run([fun('2026-09-01', 1000), fun('2026-10-02', 20000)], '2026-10-03')
+
+    expect(r.insufficient.find((i) => i.kind === 'monthGrowth')!.message).toContain('本月還需')
+    expect(r.largeExpenses).toEqual([])
+  })
+})
+
 describe('同類重複購買', () => {
   it('相同品項達次數門檻就命中，金額標記為估算', () => {
     const records = [

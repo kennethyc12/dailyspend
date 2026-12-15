@@ -458,3 +458,62 @@ describe('分析頁：分析月份（A1）', () => {
     expect(wrapper.text()).not.toContain('再記')
   })
 })
+
+describe('分析頁：單筆大額支出（A2）', () => {
+  const thisMonth = todayIso().slice(0, 7)
+  const month = (back: number) => shiftMonthKey(thisMonth, -back)
+
+  async function seed(rows: Array<{ merchant: string; amount: number; date: string }>): Promise<SpendRecord[]> {
+    for (let i = 0; i < rows.length; i++) await createFromText(storage(), `店 ${i + 1}`)
+    const created = await storage().getAll<SpendRecord>('records')
+    const placed = rows.map((row, i) => ({ ...created[i]!, categoryId: 'other', ...row }))
+    for (const r of placed) await storage().put('records', r)
+    return placed
+  }
+
+  async function open() {
+    const wrapper = await mountView(AnalysisView, '/analysis')
+    await waitForText(wrapper, '分析月份')
+    return wrapper
+  }
+
+  it('預設月份有大額時另外列出，可以點進那一筆', async () => {
+    const [big] = await seed([
+      { merchant: '修車廠', amount: 20000, date: `${month(1)}-10` },
+      { merchant: '甲', amount: 1000, date: `${month(2)}-10` },
+    ])
+    const wrapper = await open()
+
+    await waitForText(wrapper, '單筆大額支出')
+    expect(wrapper.text()).toContain('單筆 $10,000 以上，不列入月對月。')
+    const link = wrapper.findAll('a').find((a) => a.text().includes('修車廠'))!
+    expect(link.text()).toBe(`${month(1)}-10 · 修車廠 · $20,000`)
+    await link.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(`/records/${big!.id}`))
+  })
+
+  it('沒有大額時不出現區塊', async () => {
+    await seed([
+      { merchant: '甲', amount: 9999, date: `${month(1)}-10` },
+      { merchant: '乙', amount: 1000, date: `${month(2)}-10` },
+    ])
+    const wrapper = await open()
+
+    await waitForText(wrapper, '可以考慮減少的支出')
+    expect(wrapper.text()).not.toContain('單筆大額支出')
+  })
+
+  it('把門檻調高，區塊即時消失', async () => {
+    await seed([
+      { merchant: '修車廠', amount: 20000, date: `${month(1)}-10` },
+      { merchant: '甲', amount: 1000, date: `${month(2)}-10` },
+    ])
+    const wrapper = await open()
+    await waitForText(wrapper, '單筆大額支出')
+    await button(wrapper, '調整判斷門檻 ▸').trigger('click')
+    await field(wrapper, '月對月 · 單筆大額不列入（元）').setValue('50000')
+
+    await vi.waitFor(() => expect(wrapper.text()).not.toContain('單筆大額支出'))
+    expect(wrapper.text()).not.toContain('不列入月對月。')
+  })
+})

@@ -12,6 +12,7 @@ import { updateSettings } from '@/services/settingsService'
 import FindingItem from '@/components/FindingItem.vue'
 import { ValidationError } from '@/services/entryService'
 import { anchorOf, dataUntil, defaultMonth, monthOptions } from '@/views/analysisPeriod'
+import { NO_MERCHANT } from '@/models/labels'
 
 const storage = getStorage()
 const { records, categories } = useRecords()
@@ -60,6 +61,17 @@ function shortDate(iso: string): string {
   return `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
 }
 
+// 沿用 records 的排序（日期新到舊）；id 找不到的自然略過
+const largeRecords = computed(() => {
+  const ids = new Set(result.value?.largeExpenses ?? [])
+  return records.value.filter((r) => ids.has(r.id))
+})
+
+// 與 FindingItem 的 money 相同；出現第三處再抽成共用
+function money(n: number) {
+  return n.toLocaleString('zh-TW')
+}
+
 const others = computed(() => {
   const picked = new Set(result.value?.suggestions ?? [])
   return (result.value?.findings ?? []).filter((f) => !picked.has(f))
@@ -106,6 +118,7 @@ const THRESHOLD_FIELDS: ThresholdField[] = [
   { path: ['subscription', 'amountVariancePct'], label: '訂閱 · 金額變異上限（%）' },
   { path: ['monthGrowth', 'growthPct'], label: '月對月 · 增幅門檻（%）' },
   { path: ['monthGrowth', 'minDelta'], label: '月對月 · 最小增額（元）' },
+  { path: ['monthGrowth', 'largeAmount'], label: '月對月 · 單筆大額不列入（元）' },
   { path: ['repeatPurchase', 'windowDays'], label: '重複購買 · 觀察天數' },
   { path: ['repeatPurchase', 'minRepeat'], label: '重複購買 · 最少次數' },
   { path: ['suggestion', 'topN'], label: '建議條數' },
@@ -165,6 +178,20 @@ function thresholdValue(path: ThresholdField['path']): number {
         </ol>
       </section>
 
+      <section v-if="largeRecords.length" class="panel">
+        <h2>單筆大額支出</h2>
+        <p v-if="settings" class="hint">
+          單筆 ${{ money(settings.thresholds.monthGrowth.largeAmount) }} 以上，不列入月對月。
+        </p>
+        <ul class="large-list">
+          <li v-for="r in largeRecords" :key="r.id">
+            <RouterLink :to="`/records/${r.id}`">
+              {{ r.date }} · {{ r.merchant || NO_MERCHANT }} · ${{ money(r.amount) }}
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+
       <section v-if="result.insufficient.length" class="panel">
         <h2>還不能分析的項目</h2>
         <ul class="pending-list">
@@ -213,6 +240,16 @@ function thresholdValue(path: ThresholdField['path']): number {
 }
 
 .pending-list li {
+  padding: var(--space-1) 0;
+}
+
+.large-list {
+  list-style: none;
+  margin-top: var(--space-2);
+  font-size: 13px;
+}
+
+.large-list li {
   padding: var(--space-1) 0;
 }
 

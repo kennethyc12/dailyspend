@@ -97,7 +97,7 @@ export interface Settings {
   thresholds: {
     smallFrequent: { windowDays: number; smallAmount: number; minCount: number }
     subscription: { minMonths: number; amountVariancePct: number; maxMonthlyOccurrences: number }
-    monthGrowth: { growthPct: number; minDelta: number; minDaysThisMonth: number }
+    monthGrowth: { growthPct: number; minDelta: number; minDaysThisMonth: number; largeAmount: number }
     repeatPurchase: { windowDays: number; minRepeat: number }
     suggestion: { topN: number }
   }

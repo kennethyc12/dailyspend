@@ -50,6 +50,7 @@ describe('migrateSettings：門檻夾回範圍', () => {
     ['subscription', 'minMonths', 0, 2],
     ['smallFrequent', 'windowDays', 1e9, 365],
     ['suggestion', 'topN', -1, 1],
+    ['monthGrowth', 'largeAmount', 0, 1],
   ] as const)('%s.%s %s → %s', (group, key, stored, expected) => {
     const migrated = migrateSettings(withThresholds((t) => (t[group]![key] = stored)), NOW)
 
@@ -73,6 +74,17 @@ describe('migrateSettings：門檻夾回範圍', () => {
 
     expect(migrated.thresholds.subscription.minMonths).toBe(3)
     expect(migrated.thresholds.monthGrowth.growthPct).toBe(50)
+  })
+})
+
+describe('migrateSettings：新增的門檻鍵', () => {
+  it('舊 settings 沒有 largeAmount 時補上預設 10000', () => {
+    const old = withThresholds((t) => {
+      delete t.monthGrowth!.largeAmount
+    })
+    expect('largeAmount' in old.thresholds.monthGrowth).toBe(false)
+
+    expect(migrateSettings(old, NOW).thresholds.monthGrowth.largeAmount).toBe(10000)
   })
 })
 
