@@ -813,6 +813,23 @@ describe('confirmPendingBatch（pending-bulk-confirm）', () => {
     })
   })
 
+  it('外幣原因要逐筆看過金額，批次確認跳過（C5）', async () => {
+    await storage.put('records', pending('fx', { categoryId: 'subscription', pendingReasons: ['foreign_currency'] }))
+
+    const out = await confirmPendingBatch(storage, ['fx'], 'subscription', LATER)
+
+    expect(out).toEqual({ confirmed: 0, skipped: 1 })
+  })
+
+  it('改了金額，外幣原因仍在，要按確認才清（C5）', async () => {
+    const record = pending('fx', { categoryId: 'subscription', pendingReasons: ['foreign_currency'] })
+    await storage.put('records', record)
+
+    const out = await computeRecordUpdate(storage, record, { amount: 672 })
+
+    expect(out.record.pendingReasons).toContain('foreign_currency')
+  })
+
   it('已不存在、已確認、多了非分類原因的都跳過', async () => {
     await storage.put('records', pending('ok'))
     await storage.put('records', pending('done', { status: 'confirmed', pendingReasons: [] }))

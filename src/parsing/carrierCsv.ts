@@ -182,6 +182,29 @@ function toIsoDate(raw: string): string | null {
   return isValidYmd(Number(y), Number(mo), Number(d)) ? `${y}-${mo}-${d}` : null
 }
 
+/** 一張發票的「總計」只會寫在其中一列。 */
+function totalCells(rows: string[][]): string[] {
+  return rows.map((cells) => (cells[COL.total] ?? '').trim()).filter((v) => v !== '')
+}
+
+export interface RawOriginal {
+  date: string | null
+  total: number | null
+  invoiceNumber: string
+}
+
+/** 重新匯入時，從保存的原始列讀回當初匯入的值；讀法與 toInvoice 相同。 */
+export function originalOfRawRows(rows: string[][]): RawOriginal {
+  const first = rows[0] ?? []
+  const totals = totalCells(rows)
+  return {
+    // toInvoice 保證每列消費時間相同，讀第一列即可
+    date: toIsoDate((first[COL.time] ?? '').trim()),
+    total: totals.length === 1 && NON_NEG_INT.test(totals[0]!) ? Number(totals[0]) : null,
+    invoiceNumber: (first[COL.number] ?? '').trim(),
+  }
+}
+
 function toInvoice({ number, rows }: InvoiceGroup): CarrierInvoice | RejectedInvoice {
   const lines = rows.map((r) => r.line)
   const reject = (reason: CarrierRejectReason): RejectedInvoice => ({
@@ -200,7 +223,7 @@ function toInvoice({ number, rows }: InvoiceGroup): CarrierInvoice | RejectedInv
   const date = toIsoDate(cell(first, COL.time))
   if (!date) return reject('date_invalid')
 
-  const totals = rows.map((r) => cell(r, COL.total)).filter((v) => v !== '')
+  const totals = totalCells(rows.map((r) => r.cells))
   if (totals.length === 0) return reject('total_missing')
   if (totals.length > 1) return reject('total_ambiguous')
   if (!NON_NEG_INT.test(totals[0]!)) return reject('total_invalid')

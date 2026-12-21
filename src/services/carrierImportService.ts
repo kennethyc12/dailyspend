@@ -1,6 +1,13 @@
-import type { SpendRecord } from '@/models/types'
+import type { PendingReason, SpendRecord } from '@/models/types'
 import type { StoragePort } from '@/storage'
-import type { CarrierInvoice, RejectedInvoice } from '@/parsing/carrierCsv'
+import {
+  originalOfRawRows,
+  type CarrierInvoice,
+  type RawOriginal,
+  type RejectedInvoice,
+} from '@/parsing/carrierCsv'
+import { normalizeInput } from '@/parsing/quickInput'
+import { buildInvoiceKey } from '@/dedupe/invoiceKey'
 import { applyClassification, loadClassifier, type Classifier } from './entryService'
 import { mergeForWrite, prepareRecord } from './recordService'
 import { bumpHits } from './ruleService'
@@ -68,6 +75,41 @@ export class CarrierImportChoiceError extends Error {
   }
 }
 
+interface CarrierRaw {
+  source: 'invoice-passbook-csv'
+  sellerTaxId: string
+  rows: string[][]
+  /** 照片紀錄被載具合併時，原本的 QR 辨識資料。 */
+  qrRecognition?: SpendRecord['rawRecognition']
+}
+
+function isCarrierRaw(raw: SpendRecord['rawRecognition']): raw is CarrierRaw {
+  return (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'source' in raw &&
+    raw.source === 'invoice-passbook-csv' &&
+    'rows' in raw &&
+    Array.isArray(raw.rows) &&
+    raw.rows.every((row) => Array.isArray(row) && row.every((c) => typeof c === 'string'))
+  )
+}
+
+function originalOf(record: SpendRecord): RawOriginal | null {
+  return isCarrierRaw(record.rawRecognition) ? originalOfRawRows(record.rawRecognition.rows) : null
+}
+
+/**
+ * 載具 CSV 沒有幣別欄；這些店家的發票寫的是外幣金額（例如 Claude Pro 的 US$20 + 5% 稅 = 21）。
+ * 不用統編（公開 repo）；店名改了要一起檢查 builtinRules.ts 的同名店家規則。
+ */
+const FOREIGN_CURRENCY_MERCHANTS = ['anthropic']
+
+function isForeignCurrency(merchant: string): boolean {
+  const target = normalizeInput(merchant).toLowerCase()
+  return FOREIGN_CURRENCY_MERCHANTS.some((p) => target.includes(p))
+}
+
 function candidateKey(r: Pick<SpendRecord, 'date' | 'amount'>): string {
   return `${r.date}|${r.amount}`
 }
@@ -83,6 +125,25 @@ function indexCandidates(records: SpendRecord[]): Map<string, SpendRecord[]> {
     else index.set(key, [r])
   }
   return index
+}
+
+/**
+ * 跨發票期別改過日期的載具紀錄，目前的 invoiceKey 已經變了，用 CSV 算出的 key 查不到；
+ * 只能用保存的原始列重算當初的 key 找回。同一個原始 key 有兩筆以上就不猜。
+ */
+function indexByOriginalKey(records: SpendRecord[]): Map<string, SpendRecord> {
+  const found = new Map<string, SpendRecord>()
+  const ambiguous = new Set<string>()
+  for (const r of records) {
+    const original = originalOf(r)
+    if (!original) continue
+    const key = buildInvoiceKey(original.date, original.invoiceNumber).invoiceKey
+    if (!key || key === r.invoiceKey) continue
+    if (found.has(key)) ambiguous.add(key)
+    else found.set(key, r)
+  }
+  for (const key of ambiguous) found.delete(key)
+  return found
 }
 
 function snapshotOf(index: Map<string, SpendRecord[]>): Map<string, string[]> {
@@ -130,7 +191,7 @@ function toBareRecord(invoice: CarrierInvoice, now: number): SpendRecord {
       source: 'invoice-passbook-csv',
       sellerTaxId: invoice.sellerTaxId,
       rows: invoice.rawRows,
-    },
+    } satisfies CarrierRaw,
     note: invoice.note,
     createdAt: now,
     updatedAt: now,
@@ -140,9 +201,11 @@ function toBareRecord(invoice: CarrierInvoice, now: number): SpendRecord {
 function planInsert(bare: SpendRecord, classifier: Classifier): PlannedWrite {
   const out = classifier({ merchant: bare.merchant || null, items: bare.items })
   let record = applyClassification(bare, out)
-  if (!record.merchant) {
-    const pendingReasons = [...record.pendingReasons, 'missing_merchant' as const]
-    record = { ...record, pendingReasons, status: 'pending' }
+  const added: PendingReason[] = []
+  if (!record.merchant) added.push('missing_merchant')
+  if (isForeignCurrency(record.merchant)) added.push('foreign_currency')
+  if (added.length > 0) {
+    record = { ...record, pendingReasons: [...record.pendingReasons, ...added], status: 'pending' }
   }
   return { record, expectedUpdatedAt: null, wasPending: false, matchedRuleIds: out.matchedRuleIds }
 }
@@ -153,10 +216,26 @@ function planMerge(
   classifier: Classifier,
   now: number,
 ): MergePlan {
-  const merged = mergeForWrite(existing, bare, now)
+  // 匯入後使用者改過（外幣改台幣、改日期、改號碼），CSV 仍是當初的值：那不是新的衝突。
+  // 只認載具匯入的原始列；手輸、QR 紀錄沒有它，衝突照記。
+  const original = originalOf(existing)
+  const incoming: SpendRecord = original
+    ? {
+        ...bare,
+        date: bare.date === original.date ? existing.date : bare.date,
+        amount: bare.amount === original.total ? existing.amount : bare.amount,
+        invoiceNumber: bare.invoiceNumber === original.invoiceNumber ? existing.invoiceNumber : bare.invoiceNumber,
+      }
+    : bare
+  const merged = mergeForWrite(existing, incoming, now)
   // 要在套分類之前判斷：applyClassification 會產生新的 items 陣列。
   const itemsReplaced = merged.record.items !== existing.items && existing.items.length > 0
   let record = merged.record
+  // 照片紀錄被載具合併：載具原始列放頂層，之後重新匯入才判斷得了；QR 資料保留。
+  if (isCarrierRaw(bare.rawRecognition) && !isCarrierRaw(record.rawRecognition)) {
+    const rawRecognition: CarrierRaw = { ...bare.rawRecognition, qrRecognition: record.rawRecognition }
+    record = { ...record, rawRecognition }
+  }
   let matchedRuleIds: string[] = []
   // needsReclassify 已排除使用者指定的類別（merge.ts）。不加「既有類別是 null 也重跑」：
   // 那會讓使用者確認過的紀錄在重新匯入時回到待確認。
@@ -183,14 +262,17 @@ export async function prepareCarrierImport(
   now = Date.now(),
 ): Promise<CarrierImportPreview> {
   const classifier = await loadClassifier(storage)
-  const candidateIndex = indexCandidates(await storage.getAll<SpendRecord>('records'))
+  const all = await storage.getAll<SpendRecord>('records')
+  const candidateIndex = indexCandidates(all)
+  const byOriginalKey = indexByOriginalKey(all)
   const entries: ImportEntry[] = []
 
   for (const invoice of parsed.invoices) {
     // incoming 不帶分類：pendingReasons 在合併時是聯集，帶了會把使用者處理掉的原因加回來。
     const bare = prepareRecord(toBareRecord(invoice, now))
     const existing = bare.invoiceKey
-      ? await storage.getByIndex<SpendRecord>('records', 'by_invoiceKey', bare.invoiceKey)
+      ? ((await storage.getByIndex<SpendRecord>('records', 'by_invoiceKey', bare.invoiceKey)) ??
+        byOriginalKey.get(bare.invoiceKey))
       : undefined
 
     if (existing) {

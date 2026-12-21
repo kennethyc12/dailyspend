@@ -14,6 +14,7 @@ export type PendingReason =
   | 'missing_merchant'
   | 'missing_invoice_date'
   | 'tokens_after_amount'
+  | 'foreign_currency'
 
 export interface RecordItem {
   name: string

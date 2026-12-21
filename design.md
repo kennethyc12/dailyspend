@@ -198,7 +198,7 @@ IndexedDB database `dailyspend`，schema version 1。
 | `invoiceRandomCode` | string \| null | QR 內隨機碼 |
 | `sourceType` | `'manual' \| 'photo' \| 'carrier'` | ~~carrier 預留~~ carrier：載具匯入（§11.3） |
 | `photoId` | string \| null | → `photos.id` |
-| `rawRecognition` | object \| null | 原始解析結果，debug 與回測用。載具匯入是 `{ source: 'invoice-passbook-csv', sellerTaxId, rows }`（合併進 QR 紀錄時保留 QR 的） |
+| `rawRecognition` | object \| null | 原始解析結果，debug 與回測用。載具匯入是 `{ source: 'invoice-passbook-csv', sellerTaxId, rows }`；合併進 QR 紀錄時載具的成為頂層，QR 的放在 `qrRecognition`（C5，2026-12-21；之前是保留 QR 的） |
 | `note` | string | |
 | `createdAt` | number | epoch ms |
 | `updatedAt` | number | epoch ms，**每次寫入必更新**。備份合併與日後同步靠它判斷新舊 |
@@ -340,7 +340,9 @@ type PendingReason =
 
 > 2026-10-22 更正（B8，使用者同意）：上面的清單少了 B2 新增的
 > `'tokens_after_amount'`（金額後面還有字，已併進品項，請確認）。它是事件型，
-> 和 `ambiguous_item_tokens` 一樣只有按「確認」才清掉。實際定義見 `src/models/types.ts`，共 11 種。
+> 和 `ambiguous_item_tokens` 一樣只有按「確認」才清掉。實際定義見 `src/models/types.ts`，共 12 種。
+>
+> C5 foreign-currency（2026-12-21，使用者同意）新增 `'foreign_currency'`：載具匯入新增外幣計價店家的發票時加上（§11.3），請使用者改成實際扣款的台幣。事件型，改了金額也不會自動解除，按「確認」才清；不在分類原因內，所以批次確認會跳過。
 
 **狀態型與事件型（B4.1 補定，2026-10-14）**：`missing_merchant`、`missing_invoice_date` 是狀態型，成立條件可以從紀錄現在的欄位算出來，在 `prepareRecord` 補好就解除（新增、編輯、改分類、合併都經過它；例外是「確認」，它本來就清空全部原因，以及換照片，它只動 `photoId`）。`prepareRecord` 只解除、不加 `missing_merchant`：使用者確認過「沒有店家」之後，再編輯不會讓紀錄回到待確認。分類原因（`no_category_match`、`ambiguous_merchant`、`low_confidence`）在重新分類或改分類時更新；事件型原因（略過的字、金額後多出的字、辨識失敗、合併衝突）要使用者按「確認」才會清掉；`amount_mismatch`、`multi_item_correction` 沒有產生點，只為讀舊資料保留。`status` 完全由原因推導。（B8 補 `tokens_after_amount`）
 
@@ -776,6 +778,8 @@ else → merge(existing, incoming)
 
 重點是**衝突一律標記**。載具資料比手輸可信，該覆蓋就覆蓋，但「兩邊數字對不上」這件事不能被無聲吞掉——它可能代表抓錯發票。
 
+**例外：使用者改過的載具紀錄**（C5 foreign-currency，2026-12-21，使用者決定「解決所有已知問題」）：載具對載具、incoming 的日期、金額或發票號碼等於既有紀錄當初匯入的原始值（保存在 `rawRecognition` 的原始列）時，代表使用者匯入後自己改過，保留既有、不記衝突；賣家真的更正了（≠ 原始值）照舊記衝突。實作在載具匯入路徑（`planMerge` 呼叫 `mergeForWrite` 前換值），`mergeRecords` 本身不變。
+
 #### `user` 優先序只適用於 `categoryId`（Phase 5 補定）
 
 來源優先序寫成 `user > carrier > qr > manual`，但我們沒有逐欄位的編輯紀錄：`categorySource === 'user'` 只證明**類別**被改過，不證明日期或金額被改過。
@@ -1174,6 +1178,15 @@ IndexedDB 的寫入走 structured clone，而 **Proxy 不可複製**。把待還
 2. **選擇**：每張可能重複的發票預設「兩筆都留」；可改成「合併到」某個候選，一個候選只能被一張發票選走。選了兩筆都留之後，CSV 那筆有了 `invoiceKey`，再匯入同一份會變成「已存在」，不會再問；要合併只能手動刪掉其中一筆。
 3. **寫入**（`commitCarrierImport`）：單一 transaction，含規則命中次數。寫入前檢查預覽之後資料沒有變動（既有紀錄的 `updatedAt`、新的 `invoiceKey` 沒被別筆用掉、候選集合沒變），有變動就整批中止，請使用者重新預覽。
 4. **寫入後**：`initStorage()`（筆數、備份提醒）→ 重組匯出檔 → 重載紀錄快取（待確認紅點）。zip 組好時，成功訊息後面接一句「資料剛更新，建議往上捲按「完整備份（zip）」存一份。」（import-backup-hint，2026-11-24，使用者同意）：使用者的日常入口是備份頁，記帳頁的逾期橫幅看不到；提示附在 `message` 上，按匯出或備份時自然被覆蓋。
+
+#### 外幣計價店家與改過後重新匯入（C5 foreign-currency，2026-12-21）
+
+**外幣計價店家**：CSV 沒有幣別欄，有的境外賣家把外幣金額直接寫在發票上（例如 US$20 + 5% 稅寫成 21）。`carrierImportService.ts` 的 `FOREIGN_CURRENCY_MERCHANTS` 列出這些店家（店名關鍵字，正規化後包含，比照內建規則；目前只有 Anthropic），匯入**新增**時加 `foreign_currency`（§3.7）。合併到既有紀錄（同號碼、或可能重複選了合併到手輸紀錄）不加：手輸的金額通常已是台幣（使用者決定）。不用英文店名或統編自動判斷：2026-12-16 備份裡會誤判 11／14 筆（多數境外電商開台幣發票）。不做自動換匯（匯率每天變，多幣別在範圍外）；已匯入的舊紀錄不回頭加原因，由使用者手動改。
+
+**改過後重新匯入**（使用者決定「解決所有已知問題」）：
+- 金額、日期、發票號碼：見 §7.3 第一列的例外（號碼改過時 key 也會變，靠下一點找回）。原始值的讀法（`originalOfRawRows`）與解析 CSV 共用同一份。
+- 跨期別改日期：`invoiceKey` 變了，用 CSV 算出的 key 查不到。`by_invoiceKey` 查不到時，改用保存的原始列重算當初的 key 找回；同一個原始 key 對到兩筆以上就不猜，照新增。
+- 照片紀錄被載具合併時，載具原始列成為 `rawRecognition` 的頂層，原本的 QR 辨識資料放在 `qrRecognition`，之後重新匯入才判斷得了。部署前已合併、又改過金額的，第一次重新匯入仍會標一次衝突；沒改過的，第一次重新匯入會從「已存在」變成「合併」寫入一次（原始列換位置）。之後都冪等。
 
 ---
 

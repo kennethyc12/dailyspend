@@ -62,6 +62,7 @@ const REASON_TEXT: Record<PendingReason, string> = {
   missing_merchant: '缺少店家',
   missing_invoice_date: '有發票號碼但日期不完整，無法去重',
   tokens_after_amount: '金額後面還有字，已當成品項，請確認',
+  foreign_currency: '這家店的發票金額是外幣（例如美元），請改成實際扣款的台幣',
 }
 
 function togglePerItem(id: string, on: boolean) {
