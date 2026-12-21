@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Category, Settings, SpendRecord } from '@/models/types'
+import type { Category, RecordItem, Settings, SpendRecord } from '@/models/types'
 import { defaultCategories, defaultSettings } from '@/storage/defaults'
 import { analyze } from '../analyze'
 import { addDays, daysInMonth, monthsBetweenKeys, shiftMonthKey } from '../dates'
@@ -39,6 +39,10 @@ function rec(over: Partial<SpendRecord> = {}): SpendRecord {
 
 function item(name: string) {
   return { name, qty: 1, unitPrice: null, amount: null, categoryId: null }
+}
+
+function priced(name: string, amount: number): RecordItem {
+  return { name, qty: 1, unitPrice: null, amount, categoryId: null }
 }
 
 /** 填滿冷啟動門檻用的背景雜訊，金額大到不會被小額規則撿走。 */
@@ -115,6 +119,8 @@ describe('訂閱偵測（§8.2）', () => {
     const f = r.findings.find((x) => x.kind === 'subscription')!
 
     expect(f.title).toContain('Netflix')
+    expect(f.title).not.toContain(' · ')
+    expect(f.evidence.itemNames).toBeUndefined()
     expect(f.monthlyEquivalent).toBe(390)
     expect(f.evidence.recordIds.length).toBeGreaterThan(0)
   })
@@ -170,6 +176,134 @@ describe('訂閱偵測（§8.2）', () => {
     expect(run([...mixed, ...filler(2, '2026-07-01')]).findings.some((f) => f.kind === 'subscription')).toBe(
       true,
     )
+  })
+
+  describe('依品項拆開（A3）', () => {
+    const BG = filler(2, '2026-06-01')
+    const cloud = (date: string, items: RecordItem[] = [priced('雲端空間', 300)], amount = 300, merchant = '雲端商店') =>
+      rec({ merchant, date, amount, items, categoryId: 'subscription' })
+    const oneOff = (date: string, merchant = '雲端商店') =>
+      rec({ merchant, date, amount: 1990, items: [priced('一次性內購', 1990)], categoryId: 'subscription' })
+    const subs = (records: SpendRecord[], thresholds = T) =>
+      run([...records, ...BG], TODAY, thresholds).findings.filter((f) => f.kind === 'subscription')
+
+    it('店家月總額被一次性內購打亂時，每月固定的那筆仍抓得到', () => {
+      const months = ['2026-07-05', '2026-08-05', '2026-09-05', '2026-10-05'].map((d) => cloud(d))
+      const found = subs([...months, oneOff('2026-08-15')])
+
+      expect(found).toHaveLength(1)
+      expect(found[0]!.title).toBe('雲端商店 · 雲端空間：連續 4 個月固定支出')
+      expect(found[0]!.evidence.itemNames).toEqual(['雲端空間'])
+      expect(found[0]!.evidence.recordIds).toEqual(months.slice(1).map((r) => r.id))
+      expect(found[0]!.monthlyEquivalent).toBe(300)
+    })
+
+    it('品名每月不同但店家總額穩定 → 店家層照舊命中，不拆', () => {
+      const found = subs(
+        ['8', '9', '10'].map((m) =>
+          cloud(`2026-${m.padStart(2, '0')}-05`, [priced(`月費 ${m} 月`, 390)], 390, '影音站'),
+        ),
+      )
+
+      expect(found.map((f) => f.title)).toEqual(['影音站：連續 3 個月固定支出'])
+      expect(found[0]!.evidence.itemNames).toBeUndefined()
+    })
+
+    it('品名每月不同、店家總額又不穩 → 不中', () => {
+      const found = subs([
+        ...['8', '9', '10'].map((m) => cloud(`2026-${m.padStart(2, '0')}-05`, [priced(`月費 ${m} 月`, 300)])),
+        oneOff('2026-09-15'),
+      ])
+      expect(found).toEqual([])
+    })
+
+    it('常去的店某月超過次數上限 → 不拆，固定買的那款也不算訂閱', () => {
+      const shop = (date: string, name: string, amount: number) =>
+        rec({ merchant: '常去小店', date, amount, items: [priced(name, amount)], categoryId: 'food' })
+      const found = subs([
+        shop('2026-08-03', '招牌飯', 90),
+        shop('2026-08-10', '炒麵', 120),
+        shop('2026-08-17', '湯', 40),
+        shop('2026-09-03', '招牌飯', 90),
+        shop('2026-09-10', '炒麵', 200),
+        shop('2026-10-03', '招牌飯', 90),
+        shop('2026-10-10', '便當', 300),
+      ])
+      expect(found).toEqual([])
+    })
+
+    it('店家不到 minMonths 個月 → 不拆', () => {
+      expect(subs([cloud('2026-09-05'), cloud('2026-10-05'), oneOff('2026-09-15')])).toEqual([])
+    })
+
+    it('折扣行不算進品項簽名，簽名也不含金額', () => {
+      const found = subs([
+        cloud('2026-08-05', [priced('雲端空間', 330), priced('折扣', -30)]),
+        cloud('2026-09-05'),
+        cloud('2026-10-05'),
+        oneOff('2026-09-15'),
+      ])
+
+      expect(found).toHaveLength(1)
+      expect(found[0]!.evidence.itemNames).toEqual(['雲端空間'])
+      expect(found[0]!.monthlyEquivalent).toBe(300)
+    })
+
+    it('品項沒有金額（手動輸入）也算進簽名', () => {
+      const found = subs([
+        ...['2026-08-05', '2026-09-05', '2026-10-05'].map((d) => cloud(d, [item('雲端空間')])),
+        oneOff('2026-08-15'),
+      ])
+      expect(found.map((f) => f.evidence.itemNames)).toEqual([['雲端空間']])
+    })
+
+    it('品項順序、全形半形、大小寫、同筆重複都算同一組；品名用最近一筆的寫法', () => {
+      const found = subs([
+        cloud('2026-08-05', [priced('Ｐｌａｎ', 200), priced('加購', 50)], 250, '方案店'),
+        cloud('2026-09-05', [priced('加購', 50), priced('plan', 200)], 250, '方案店'),
+        cloud('2026-10-05', [priced('PLAN', 100), priced('加購', 50), priced('plan', 100)], 250, '方案店'),
+        oneOff('2026-09-15', '方案店'),
+      ])
+
+      expect(found).toHaveLength(1)
+      expect(found[0]!.evidence.itemNames).toEqual(['PLAN', '加購'])
+      expect(found[0]!.title).toBe('方案店 · PLAN、加購：連續 3 個月固定支出')
+    })
+
+    it('金額用紀錄總額，不用品項金額', () => {
+      const found = subs([
+        ...['2026-08-05', '2026-09-05', '2026-10-05'].map((d) => cloud(d, [priced('雲端空間', 43)], 45)),
+        oneOff('2026-08-15'),
+      ])
+      expect(found.map((f) => f.monthlyEquivalent)).toEqual([45])
+    })
+
+    it('同店兩種訂閱各自成一條（每月 3 筆，要放寬次數上限）', () => {
+      const records = [
+        ...['2026-08-05', '2026-09-05', '2026-10-05'].flatMap((d) => [
+          cloud(d),
+          cloud(d, [priced('影音', 150)], 150),
+        ]),
+        oneOff('2026-09-15'),
+      ]
+      const loose = { ...T, subscription: { ...T.subscription, maxMonthlyOccurrences: 3 } }
+
+      expect(subs(records, loose).map((f) => f.title).sort()).toEqual([
+        '雲端商店 · 影音：連續 3 個月固定支出',
+        '雲端商店 · 雲端空間：連續 3 個月固定支出',
+      ])
+      expect(subs(records)).toEqual([])
+    })
+
+    it('拆出來的那組沒有品項時，title 只有店名', () => {
+      const found = subs([
+        ...['2026-08-05', '2026-09-05', '2026-10-05'].map((d) => cloud(d, [], 390, '影音站')),
+        oneOff('2026-09-15', '影音站'),
+      ])
+
+      expect(found.map((f) => f.title)).toEqual(['影音站：連續 3 個月固定支出'])
+      expect(found[0]!.evidence.itemNames).toBeUndefined()
+    })
   })
 })
 

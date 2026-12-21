@@ -1,4 +1,4 @@
-import type { Category, Settings, SpendRecord } from '@/models/types'
+import type { Category, RecordItem, Settings, SpendRecord } from '@/models/types'
 import { normalizeInput } from '@/parsing/quickInput'
 import {
   addDays,
@@ -42,6 +42,15 @@ function variationPct(xs: number[]): number {
 
 function nameOf(categories: Category[], id: string): string {
   return categories.find((c) => c.id === id)?.name ?? id
+}
+
+/** 一個品項算不算「買了一次」，回傳比對用的 key。 */
+function purchasedKey(item: RecordItem): string | null {
+  const key = norm(item.name)
+  if (!key) return null
+  // 有金額且 ≤ 0 的是折扣、回饋金或套餐附餐，不是一次購買。
+  if (item.amount !== null && item.amount <= 0) return null
+  return key
 }
 
 // ─── 高頻小額 ────────────────────────────────────────────────────────────────
@@ -127,6 +136,79 @@ function activeRun(buckets: MonthBucket[], thisMonth: string): MonthBucket[] {
   return active.reduce((a, b) => (b.length > a.length ? b : a))
 }
 
+interface Signature {
+  key: string
+  /** 原始寫法，和 key 的順序一致。 */
+  names: string[]
+}
+
+function signatureOf(r: SpendRecord): Signature {
+  const names = new Map<string, string>()
+  for (const item of r.items) {
+    const key = purchasedKey(item)
+    if (key !== null && !names.has(key)) names.set(key, item.name)
+  }
+  const keys = [...names.keys()].sort()
+  return { key: JSON.stringify(keys), names: keys.map((k) => names.get(k)!) }
+}
+
+function seriesFindings(
+  records: SpendRecord[],
+  t: Thresholds['subscription'],
+  thisMonth: string,
+  split: boolean,
+): Finding[] {
+  const months = new Map<string, SpendRecord[]>()
+  for (const r of records) {
+    const mk = monthKey(r.date)
+    months.set(mk, [...(months.get(mk) ?? []), r])
+  }
+  const buckets: MonthBucket[] = [...months.entries()].map(([key, rs]) => ({
+    key,
+    records: rs,
+    total: rs.reduce((s, r) => s + r.amount, 0),
+  }))
+
+  const run = activeRun(buckets, thisMonth)
+  if (run.length < t.minMonths) return []
+
+  // 條件 2：訂閱的特徵是每月固定少數幾次，不是金額穩定。
+  // 這條擋掉「每天去、金額一樣」的早餐店，讓它歸到高頻小額。
+  if (run.some((b) => b.records.length < 1 || b.records.length > t.maxMonthlyOccurrences)) return []
+
+  const recent = run.slice(-t.minMonths)
+  if (variationPct(recent.map((b) => b.total)) > t.amountVariancePct) {
+    if (!split) return []
+    // 同一家店開多種訂閱時（例如雲端空間每月固定，另有一次性內購），月總額不穩，
+    // 每月固定的那筆會跟著漏掉；依品項拆開，各自用同一套條件再判斷一次。
+    const groups = new Map<string, SpendRecord[]>()
+    for (const r of records) {
+      const key = signatureOf(r).key
+      groups.set(key, [...(groups.get(key) ?? []), r])
+    }
+    return [...groups.values()].flatMap((rs) => seriesFindings(rs, t, thisMonth, false))
+  }
+
+  const evidenceRecords = recent.flatMap((b) => b.records)
+  const last = evidenceRecords[evidenceRecords.length - 1]!
+  // 店家層命中時整家店就是一筆固定支出，列品名反而誤導成只有其中一項。
+  const itemNames = split ? [] : signatureOf(last).names
+  const label = itemNames.length > 0 ? `${last.merchant} · ${itemNames.join('、')}` : last.merchant
+  return [
+    {
+      kind: 'subscription',
+      title: `${label}：連續 ${run.length} 個月固定支出`,
+      detail: `${recent[0]!.key} ～ ${recent[recent.length - 1]!.key}，每月 ${recent.map((b) => `$${b.total}`).join('、')}`,
+      monthlyEquivalent: Math.round(mean(recent.map((b) => b.total))),
+      estimated: false,
+      evidence: {
+        recordIds: evidenceRecords.map((r) => r.id),
+        ...(itemNames.length > 0 ? { itemNames } : {}),
+      },
+    },
+  ]
+}
+
 function subscription(
   records: SpendRecord[],
   t: Thresholds['subscription'],
@@ -153,49 +235,15 @@ function subscription(
     }
   }
 
-  const byMerchant = new Map<string, Map<string, SpendRecord[]>>()
+  const byMerchant = new Map<string, SpendRecord[]>()
   for (const r of records) {
     if (!r.merchant) continue
     const key = norm(r.merchant)
-    const months = byMerchant.get(key) ?? new Map<string, SpendRecord[]>()
-    const mk = monthKey(r.date)
-    months.set(mk, [...(months.get(mk) ?? []), r])
-    byMerchant.set(key, months)
+    byMerchant.set(key, [...(byMerchant.get(key) ?? []), r])
   }
 
   const thisMonth = monthKey(today)
-  const findings: Finding[] = []
-
-  for (const [, months] of byMerchant) {
-    const buckets: MonthBucket[] = [...months.entries()].map(([key, rs]) => ({
-      key,
-      records: rs,
-      total: rs.reduce((s, r) => s + r.amount, 0),
-    }))
-
-    const run = activeRun(buckets, thisMonth)
-    if (run.length < t.minMonths) continue
-
-    // 條件 2：訂閱的特徵是每月固定少數幾次，不是金額穩定。
-    // 這條擋掉「每天去、金額一樣」的早餐店，讓它歸到高頻小額。
-    if (run.some((b) => b.records.length < 1 || b.records.length > t.maxMonthlyOccurrences)) {
-      continue
-    }
-
-    const recent = run.slice(-t.minMonths)
-    if (variationPct(recent.map((b) => b.total)) > t.amountVariancePct) continue
-
-    const evidenceRecords = recent.flatMap((b) => b.records)
-    const label = evidenceRecords[evidenceRecords.length - 1]!.merchant
-    findings.push({
-      kind: 'subscription',
-      title: `${label}：連續 ${run.length} 個月固定支出`,
-      detail: `${recent[0]!.key} ～ ${recent[recent.length - 1]!.key}，每月 ${recent.map((b) => `$${b.total}`).join('、')}`,
-      monthlyEquivalent: Math.round(mean(recent.map((b) => b.total))),
-      estimated: false,
-      evidence: { recordIds: evidenceRecords.map((r) => r.id) },
-    })
-  }
+  const findings = [...byMerchant.values()].flatMap((rs) => seriesFindings(rs, t, thisMonth, true))
 
   return { findings, insufficient: [] }
 }
@@ -341,10 +389,8 @@ function repeatPurchase(
 
   for (const r of inRange) {
     for (const item of r.items) {
-      const key = norm(item.name)
-      if (!key) continue
-      // 有金額且 ≤ 0 的是折扣、回饋金或套餐附餐，不是一次購買。
-      if (item.amount !== null && item.amount <= 0) continue
+      const key = purchasedKey(item)
+      if (key === null) continue
       // v1 手輸沒有單品金額，用單據總額平均分攤。這是估算，僅供排序，
       // 所以標記 estimated，UI 顯示「約」。
       const share = item.amount ?? Math.round(r.amount / r.items.length)

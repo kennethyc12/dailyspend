@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AnalysisView from '@/views/AnalysisView.vue'
-import type { Settings, SpendRecord } from '@/models/types'
+import type { RecordItem, Settings, SpendRecord } from '@/models/types'
 import { button, failPutOn, field, mountView, useViewTest, waitForText } from '@/test/mountView'
 import { clearErrors, useErrorLog } from '@/errors/errorLog'
 import { router } from '@/router'
@@ -386,7 +386,9 @@ describe('分析頁：分析月份（A1）', () => {
   const month = (back: number) => shiftMonthKey(thisMonth, -back)
 
   /** 每筆用固定日推月份：−1 月以前的日期一定在今天以前，月初月底執行結果一樣。 */
-  async function seed(rows: Array<{ merchant: string; amount: number; date: string; categoryId?: string }>) {
+  async function seed(
+    rows: Array<{ merchant: string; amount: number; date: string; categoryId?: string; items?: RecordItem[] }>,
+  ) {
     for (let i = 0; i < rows.length; i++) await createFromText(storage(), `店 ${i + 1}`)
     const created = await storage().getAll<SpendRecord>('records')
     for (const [i, row] of rows.entries()) {
@@ -412,6 +414,30 @@ describe('分析頁：分析月份（A1）', () => {
     expect(wrapper.findAll('option').map((o) => o.text())).toEqual([month(0), month(1), month(2)].map(label))
     expect(wrapper.text()).toContain(`資料到 ${Number(month(1).slice(5))}/10`)
     await waitForText(wrapper, '娛樂：+200%')
+  })
+
+  it('同店多種訂閱時，依品項拆開顯示（A3）', async () => {
+    const priced = (name: string, amount: number): RecordItem => ({
+      name,
+      qty: 1,
+      unitPrice: null,
+      amount,
+      categoryId: null,
+    })
+    await seed([
+      ...[3, 2, 1].map((back) => ({
+        merchant: '雲端商店',
+        amount: 300,
+        date: `${month(back)}-05`,
+        items: [priced('雲端空間', 300)],
+      })),
+      { merchant: '雲端商店', amount: 1990, date: `${month(2)}-15`, items: [priced('一次性內購', 1990)] },
+      { merchant: '舊店', amount: 50, date: `${month(6)}-15` },
+    ])
+    const wrapper = await open()
+
+    await waitForText(wrapper, '雲端商店 · 雲端空間：連續 3 個月固定支出')
+    expect(wrapper.text()).toContain('訂閱與固定支出 · 依據：雲端空間，共 3 筆紀錄')
   })
 
   it('選過去月份時，之後的紀錄不會讓訂閱消失', async () => {
