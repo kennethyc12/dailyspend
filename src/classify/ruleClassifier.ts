@@ -17,7 +17,8 @@ export function classifyWithRules(
   const matchedRuleIds = new Set<string>()
   const pendingReasons: PendingReason[] = []
 
-  // 步驟 1：品項先跑，這就是「品項優先於店家」的實作位置（§3.4 註記）。
+  // 步驟 1：品項先跑，這就是「品項優先於店家」的實作位置（§3.4 註記）；
+  // 例外是命中不到一半且店家有單一結果（§6.1 C3）。
   const itemResolutions = input.items.map((item) => resolve(rules, 'itemKeyword', item.name))
   const itemCategoryIds = itemResolutions.map((r) => r.categoryId)
   for (const r of itemResolutions) for (const id of r.matchedRuleIds) matchedRuleIds.add(id)
@@ -47,6 +48,11 @@ export function classifyWithRules(
     if (allMatched && distinct.size === 1) {
       categoryId = picks[0]!.categoryId
       classifyConfidence = CONFIDENCE.allItemsSameCategory
+    } else if (matchedItems.length * 2 < input.items.length && merchantRes.categoryId !== null) {
+      // 命中不到一半時那幾列不代表整張，改看店家（§6.1 C3）
+      for (const id of merchantRes.matchedRuleIds) matchedRuleIds.add(id)
+      categoryId = merchantRes.categoryId
+      classifyConfidence = CONFIDENCE.merchantOnly
     } else {
       categoryId = majority(picks)
       classifyConfidence = CONFIDENCE.partialItems

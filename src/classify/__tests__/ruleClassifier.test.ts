@@ -90,7 +90,7 @@ describe('§6.1 五條分支之外的縫隙', () => {
     expect(out.classifyConfidence).toBe(CONFIDENCE.partialItems)
   })
 
-  it('品項命中時完全不看店家（品項優先於店家）', () => {
+  it('品項全部命中時不看店家（品項優先於店家）', () => {
     const rules = [...BASE, rule('merchant', '星巴克', 'food')]
     const out = classifyWithRules({ merchant: '星巴克', items: [{ name: '咖啡' }] }, rules)
     expect(out.categoryId).toBe('drink')
@@ -106,6 +106,54 @@ describe('§6.1 五條分支之外的縫隙', () => {
     const out = classifyWithRules({ merchant: 'Netflix', items: [] }, BASE, 0.9)
     expect(out.categoryId).toBe('subscription')
     expect(out.pendingReasons).toContain('low_confidence')
+  })
+})
+
+describe('命中太少時改用店家（C3）', () => {
+  const store = rule('merchant', '量販店', 'daily')
+  const rules = [...BASE, store]
+  const run = (merchant: string | null, names: string[], rs: Rule[] = rules) =>
+    classifyWithRules({ merchant, items: names.map((name) => ({ name })) }, rs)
+
+  it('命中不到一半、店家有規則 → 店家類別，信心同店家規則', () => {
+    const out = run('量販店', ['咖啡', '電池', '拖鞋'])
+    expect(out.categoryId).toBe('daily')
+    expect(out.classifyConfidence).toBe(CONFIDENCE.merchantOnly)
+    expect(out.matchedRuleIds).toContain(store.id)
+    expect(out.matchedRuleIds).toContain(BASE[0]!.id)
+    expect(out.itemCategoryIds).toEqual(['drink', null, null])
+  })
+
+  it('剛好一半 → 照舊多數決', () => {
+    const out = run('量販店', ['咖啡', '電池'])
+    expect(out.categoryId).toBe('drink')
+    expect(out.classifyConfidence).toBe(CONFIDENCE.partialItems)
+  })
+
+  it('命中超過一半 → 照舊多數決', () => {
+    const out = run('量販店', ['咖啡', '拿鐵', '電池'])
+    expect(out.categoryId).toBe('drink')
+    expect(out.classifyConfidence).toBe(CONFIDENCE.partialItems)
+  })
+
+  it('店家沒有規則 → 照舊多數決', () => {
+    const out = run('雜貨行', ['咖啡', '電池', '拖鞋'])
+    expect(out.categoryId).toBe('drink')
+    expect(out.classifyConfidence).toBe(CONFIDENCE.partialItems)
+  })
+
+  it('店家規則 ambiguous → 照舊多數決，不加 ambiguous_merchant', () => {
+    const rs = [...BASE, rule('merchant', '量販店', 'daily'), rule('merchant', '量販店', 'home')]
+    const out = run('量販店', ['咖啡', '電池', '拖鞋'], rs)
+    expect(out.categoryId).toBe('drink')
+    expect(out.classifyConfidence).toBe(CONFIDENCE.partialItems)
+    expect(out.pendingReasons).not.toContain('ambiguous_merchant')
+  })
+
+  it('命中不到一半且類別分歧 → 店家類別', () => {
+    const out = run('量販店', ['咖啡', '便當', '電池', '拖鞋', '毛巾'])
+    expect(out.categoryId).toBe('daily')
+    expect(out.classifyConfidence).toBe(CONFIDENCE.merchantOnly)
   })
 })
 
