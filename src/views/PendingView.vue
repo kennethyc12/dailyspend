@@ -14,7 +14,6 @@ import {
   computeRecordUpdate,
   deleteRecord,
   confirmPendingBatch,
-  learnItemRule,
   onlyCategoryReasons,
   resolvePending,
 } from '@/services/entryService'
@@ -33,16 +32,12 @@ const errorMsg = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const busyId = ref<string | null>(null)
 const confirmingDelete = ref<string | null>(null)
-/** 哪幾筆正展開「逐項指定類別」面板（§6.2 多品項不自動學）。 */
-const perItemFor = shallowRef<Set<string>>(new Set())
 /** 卡片上選的類別，按確認才寫入（B4.2a）。沒有草稿就用 working(r) 的類別。 */
 const drafts = ref<Record<string, string>>({})
 /** 展開中的表單（純字串，可以是深層 ref）。 */
 const forms = ref<Record<string, RecordForm>>({})
 // 預覽紀錄最後要寫進 IndexedDB，深層 ref 會變成 Proxy，structured clone 會拒絕
 const edits = shallowRef<Record<string, Edit>>({})
-/** 逐項面板的品項類別草稿，index 對應 working(r).items。 */
-const itemDrafts = shallowRef<Record<string, (string | null)[]>>({})
 const selecting = ref(false)
 const selected = ref<Set<string>>(new Set())
 const bulkCategory = ref('')
@@ -58,18 +53,10 @@ const REASON_TEXT: Record<PendingReason, string> = {
   amount_mismatch: '手動輸入的金額和發票上的不一樣',
   duplicate_conflict: '和既有的同一張發票有欄位對不上',
   ambiguous_item_tokens: '輸入中間出現純數字，無法判斷是品項還是金額，已略過該字',
-  multi_item_correction: '多品項曾整筆改過分類，品項分類可能不準',
   missing_merchant: '缺少店家',
   missing_invoice_date: '有發票號碼但日期不完整，無法去重',
   tokens_after_amount: '金額後面還有字，已當成品項，請確認',
   foreign_currency: '這家店的發票金額是外幣（例如美元），請改成實際扣款的台幣',
-}
-
-function togglePerItem(id: string, on: boolean) {
-  const next = new Set(perItemFor.value)
-  if (on) next.add(id)
-  else next.delete(id)
-  perItemFor.value = next
 }
 
 /** 卡片上看到的紀錄：有編輯草稿就是改後的預覽，否則是 DB 的值。 */
@@ -95,8 +82,6 @@ function forget(id: string) {
   drafts.value = without(drafts.value, id)
   forms.value = without(forms.value, id)
   edits.value = without(edits.value, id)
-  itemDrafts.value = without(itemDrafts.value, id)
-  togglePerItem(id, false)
 }
 
 function startEdit(r: SpendRecord) {
@@ -124,22 +109,18 @@ function applyEdit(r: SpendRecord) {
   })
 }
 
-function learnedText(pattern: string, categoryId: string): string {
-  return `已記住：${pattern} → ${categoryName.value(categoryId)}（可在設定 › 規則中刪除）`
-}
-
 const cardBusy = (r: SpendRecord) => busyId.value === r.id || busyId.value === BULK
 
-/** 卡上有未完成的流程：就地編輯的草稿、展開中的表單、逐項面板。批次確認會丟掉它們，所以不讓勾。 */
+/** 卡上有未完成的流程：就地編輯的草稿、展開中的表單。批次確認會丟掉它們，所以不讓勾。 */
 function hasOpenWork(id: string): boolean {
-  return id in edits.value || id in forms.value || perItemFor.value.has(id) || id in itemDrafts.value
+  return id in edits.value || id in forms.value
 }
 
 const pickable = (r: SpendRecord) => onlyCategoryReasons(r) && !hasOpenWork(r.id)
 
 // 勾選永遠是看得到、而且還能批次的：卡片消失、或後來開始編輯，就移出勾選
 watch(
-  [pendingRecords, edits, forms, perItemFor, itemDrafts],
+  [pendingRecords, edits, forms],
   () => {
     const ok = new Set(pendingRecords.value.filter(pickable).map((r) => r.id))
     selected.value = new Set([...selected.value].filter((id) => ok.has(id)))
@@ -210,52 +191,16 @@ async function run(id: string, fn: () => Promise<void>, failed: string | (() => 
   }
 }
 
-function itemDraftOf(r: SpendRecord, index: number): string {
-  return itemDrafts.value[r.id]?.[index] ?? working(r).items[index]?.categoryId ?? ''
-}
-
-function setItemCategory(record: SpendRecord, index: number, categoryId: string) {
-  if (!categoryId) return
-  const items = working(record).items
-  return run(record.id, async () => {
-    const rule = await learnItemRule(storage, items, index, categoryId)
-    const next = [...(itemDrafts.value[record.id] ?? items.map((it) => it.categoryId))]
-    next[index] = categoryId
-    itemDrafts.value = { ...itemDrafts.value, [record.id]: next }
-    notice.value = rule
-      ? learnedText(rule.pattern, rule.categoryId)
-      : '這個品項沒辦法記成規則，只套用到這筆'
-  })
-}
-
-function resolve(record: SpendRecord, remember: boolean, skipPerItem = false) {
+function resolve(record: SpendRecord) {
   const edit = edits.value[record.id]
-  const base = working(record)
-  const items = itemDrafts.value[record.id]
-  const target: SpendRecord = items
-    ? {
-        ...base,
-        items: base.items.map((it, i) => ({ ...it, categoryId: items[i] ?? it.categoryId })),
-      }
-    : base
   const hasDraft = record.id in drafts.value
   return run(record.id, async () => {
-    const out = await resolvePending(storage, target, {
+    await resolvePending(storage, working(record), {
       categoryId: drafts.value[record.id] ?? null,
-      remember,
-      skipPerItem,
       // 採用了重分類的結果才算命中；之後又選了類別就不算
       hitRuleIds: edit && !hasDraft ? edit.matchedRuleIds : [],
     })
-    if (out.kind === 'needs_per_item') {
-      togglePerItem(record.id, true)
-      return
-    }
     forget(record.id)
-    if (!remember) return
-    notice.value = out.learned
-      ? learnedText(out.learned.pattern, out.learned.categoryId)
-      : '沒有店家或品項可記，只確認'
   })
 }
 
@@ -320,11 +265,7 @@ function remove(record: SpendRecord) {
 
       <div v-if="edits[r.id]" class="edited">
         <span class="hint">已修改，按確認才會存</span>
-        <button
-          class="btn-text"
-          :disabled="cardBusy(r) || perItemFor.has(r.id)"
-          @click="discardEdit(r.id)"
-        >
+        <button class="btn-text" :disabled="cardBusy(r)" @click="discardEdit(r.id)">
           放棄修改
         </button>
       </div>
@@ -370,12 +311,7 @@ function remove(record: SpendRecord) {
           </button>
         </div>
       </div>
-      <button
-        v-else
-        class="btn-text"
-        :disabled="cardBusy(r) || perItemFor.has(r.id)"
-        @click="startEdit(r)"
-      >
+      <button v-else class="btn-text" :disabled="cardBusy(r)" @click="startEdit(r)">
         修改
       </button>
 
@@ -397,56 +333,13 @@ function remove(record: SpendRecord) {
         </select>
       </label>
 
-      <div v-if="perItemFor.has(r.id)" class="per-item">
-        <p class="hint">
-          這筆有多個品項。整筆改分類不會自動記成規則，否則系統會學到像
-          「衛生紙 → 飲食」這種錯規則。要記住的話請逐項指定：
-        </p>
-        <label v-for="(item, i) in working(r).items" :key="i" class="field">
-          <span>{{ item.name }}</span>
-          <select
-            :value="itemDraftOf(r, i)"
-            :disabled="cardBusy(r)"
-            @change="setItemCategory(r, i, ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="" disabled>請選擇</option>
-            <option v-for="c in activeCategories" :key="c.id" :value="c.id">
-              {{ c.icon }} {{ c.name }}
-            </option>
-          </select>
-        </label>
-        <div class="actions">
-          <button
-            class="btn-primary"
-            :disabled="cardBusy(r) || r.id in forms"
-            @click="resolve(r, false)"
-          >
-            完成並確認
-          </button>
-          <button
-            class="btn-text"
-            :disabled="cardBusy(r) || r.id in forms"
-            @click="resolve(r, true, true)"
-          >
-            略過，只記住店家（並確認）
-          </button>
-        </div>
-      </div>
-
-      <div v-else class="actions">
+      <div class="actions">
         <button
           class="btn-primary"
           :disabled="cardBusy(r) || r.id in forms"
-          @click="resolve(r, false)"
+          @click="resolve(r)"
         >
           確認（目前為 {{ categoryName(draftOf(r) || null) }}）
-        </button>
-        <button
-          class="btn-text"
-          :disabled="cardBusy(r) || r.id in forms || !draftOf(r)"
-          @click="resolve(r, true)"
-        >
-          確認並記住規則
         </button>
       </div>
 
@@ -618,12 +511,6 @@ function remove(record: SpendRecord) {
   background: var(--c-bg);
   color: var(--c-text);
   font-size: 16px;
-}
-
-.per-item {
-  margin-top: var(--space-4);
-  padding-top: var(--space-3);
-  border-top: 1px dashed var(--c-border);
 }
 
 .actions {

@@ -3,6 +3,8 @@ import type { Rule } from '@/models/types'
 export interface BuiltinSyncPlan {
   put: Rule[]
   remove: string[]
+  /** 非內建規則（R3：App 不再學規則，還原舊備份帶回來的也清掉）。remove 只放程式碼移除的內建規則。 */
+  purge: string[]
   added: number
   updated: number
 }
@@ -18,6 +20,7 @@ function pick<K extends keyof Rule>(r: Rule, keys: readonly K[]): Pick<Rule, K> 
 
 export function planBuiltinSync(existing: Rule[], desired: Rule[], now: number): BuiltinSyncPlan {
   const current = new Map(existing.filter((r) => r.origin === 'builtin').map((r) => [r.id, r]))
+  const purge = existing.filter((r) => r.origin !== 'builtin').map((r) => r.id)
   const wanted = new Set(desired.map((r) => r.id))
   const put: Rule[] = []
   let added = 0
@@ -33,5 +36,5 @@ export function planBuiltinSync(existing: Rule[], desired: Rule[], now: number):
     }
   }
   const remove = [...current.keys()].filter((id) => !wanted.has(id))
-  return { put, remove, added, updated }
+  return { put, remove, purge, added, updated }
 }

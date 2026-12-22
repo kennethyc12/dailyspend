@@ -262,7 +262,6 @@ function exitSelecting() {
         <p v-if="preview.invoiceCount > 0">
           其中 {{ preview.invoiceCount }} 筆是發票，之後重新匯入或重掃會再出現。
         </p>
-        <p>學到的分類規則不會刪除，可到設定 › 規則刪除。</p>
         <button class="btn-primary mt" :disabled="deleting" @click="downloadSafety">
           {{ safetyDelivered ? '✓ 已存下保險備份（可重複存）' : '① 先存下目前資料的保險備份' }}
         </button>

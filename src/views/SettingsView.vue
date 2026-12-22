@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { getStorage } from '@/storage'
-import type { Photo, Rule, RuleOrigin } from '@/models/types'
-import { deleteRule, listRules, setRuleActive } from '@/services/ruleService'
+import type { Photo, Rule } from '@/models/types'
+import { listRules, setRuleActive } from '@/services/ruleService'
 import { deleteSample, listSamples } from '@/services/sampleService'
 import { categoryName, refreshRecords, useRecords } from '@/composables/useRecords'
 import { initStorage, useStorageStatus } from '@/composables/useStorageStatus'
@@ -19,15 +19,8 @@ const { records } = useRecords()
 const { errors } = useErrorLog()
 
 const rules = shallowRef<Rule[]>([])
-const originFilter = ref<RuleOrigin | 'all'>('userCorrection')
 const errorMsg = ref<string | null>(null)
 const showDiagnostics = ref(false)
-
-const visibleRules = computed(() =>
-  originFilter.value === 'all'
-    ? rules.value
-    : rules.value.filter((r) => r.origin === originFilter.value),
-)
 
 const lastBackupText = computed(() => {
   const at = settings.value?.backup.lastBackupAt
@@ -82,10 +75,6 @@ function toggle(rule: Rule) {
   return act(() => setRuleActive(storage, rule.id, !rule.isActive))
 }
 
-function remove(rule: Rule) {
-  return act(() => deleteRule(storage, rule.id))
-}
-
 const PHOTO_FIELDS: Array<{ key: keyof Settings['photo']; label: string; step: number }> = [
   { key: 'maxEdge', label: '原圖長邊上限（px）', step: 100 },
   { key: 'thumbEdge', label: '縮圖長邊（px）', step: 40 },
@@ -125,28 +114,13 @@ function mb(bytes: number) {
     <section class="panel">
       <h2>分類規則</h2>
       <p class="hint">
-        你每次修正分類，系統就會記成一條規則。這裡可以查看與刪除。
-        刪除規則不會改動既有紀錄，只影響之後的分類。
+        規則跟著 App 更新；分錯的規則可以先停用，之後回報修正。停用不會改動既有紀錄，只影響之後的分類。
       </p>
 
-      <div class="filters">
-        <button
-          v-for="opt in (['userCorrection', 'builtin', 'all'] as const)"
-          :key="opt"
-          class="chip"
-          :class="{ on: originFilter === opt }"
-          @click="originFilter = opt"
-        >
-          {{ opt === 'userCorrection' ? '我修正的' : opt === 'builtin' ? '內建' : '全部' }}
-        </button>
-      </div>
-
-      <p v-if="visibleRules.length === 0" class="hint">
-        {{ originFilter === 'userCorrection' ? '還沒有任何修正學來的規則。' : '沒有規則。' }}
-      </p>
+      <p v-if="rules.length === 0" class="hint">沒有規則。</p>
 
       <ul v-else class="list">
-        <li v-for="r in visibleRules" :key="r.id" :class="{ off: !r.isActive }">
+        <li v-for="r in rules" :key="r.id" :class="{ off: !r.isActive }">
           <div class="row">
             <span>
               <strong>{{ r.pattern }}</strong>
@@ -159,9 +133,6 @@ function mb(bytes: number) {
             <span class="rule-actions">
               <button class="btn-text" @click="toggle(r)">
                 {{ r.isActive ? '停用' : '啟用' }}
-              </button>
-              <button v-if="r.origin === 'userCorrection'" class="btn-text danger" @click="remove(r)">
-                刪除
               </button>
             </span>
           </div>
@@ -285,26 +256,6 @@ function mb(bytes: number) {
   justify-content: space-between;
   color: inherit;
   text-decoration: none;
-}
-
-.filters {
-  display: flex;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-}
-
-.chip {
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--c-border);
-  border-radius: 999px;
-  font-size: 13px;
-  color: var(--c-text-dim);
-}
-
-.chip.on {
-  background: var(--c-accent-dim);
-  border-color: var(--c-accent);
-  color: var(--c-accent);
 }
 
 .list {

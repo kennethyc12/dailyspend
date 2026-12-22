@@ -134,7 +134,7 @@ iPhone 上要從**主畫面圖示**開啟，不要用 Safari 分頁（App 會擋
 - 規則優先序：itemKeyword/userCorrection 400 → merchant/builtin 100，
   同層再比 pattern 長度、createdAt
 - `planCorrection` 實作 §6.2 四種情境，**多品項改整筆時不自動學品項規則**
-- 規則 CRUD：builtin 只能停用、userCorrection 可刪、`recordHits` 累計命中
+- 規則 CRUD：builtin 只能停用、userCorrection 可刪、`recordHits` 累計命中（R3 2026-12-22：修正學習與刪除移除，只剩停用與命中）
 - 64 條內建規則（51 品項 + 13 店家），**刻意不含超商與量販店**（§3.3）（R2 後現為 116 條：101 品項 + 15 店家）
 - **42 個測試全過**
 
@@ -508,20 +508,21 @@ v1 的程式寫完了。接下來最有價值的不是寫功能，是**讓真實
 |---|---|---|
 | A3 | 訂閱偵測：同店家多種訂閱讓月總額不穩而漏抓 → 店家層金額不穩時才依品項拆開（subscription-split） | ✅ 完成（subscription-split，2026-12-21 真機通過） |
 | C5 | 外幣計價店家：載具 CSV 沒有幣別，美元金額被當台幣 → 匯入新增時進待確認；並修好改過的載具紀錄重新匯入會標衝突或多一筆（foreign-currency） | ✅ 完成（foreign-currency，2026-12-21 真機通過） |
-| C3 | 好市多整張發票歸日用品（多品項量販店，食物與日用品混在一起）→ 品項命中不到一半時改用店家規則（partial-match-fallback）；依品項分攤不做，見 ticket | ✅ 完成（partial-match-fallback，2026-12-22 真機通過） |
+| C3 | 好市多整張發票歸日用品（多品項量販店，食物與日用品混在一起）→ 品項命中不到一半時改用店家規則（partial-match-fallback）；依品項分攤不做，見 ticket。真實資料上靠的店家規則 R3 後是內建 `好市多`（2026-12-22） | ✅ 完成（partial-match-fallback，2026-12-22 真機通過） |
 | R1 | 內建規則同步：改成每次開 App 依程式碼的內建規則清單補上新規則、更新改過的規則、移除程式碼已刪掉的規則，使用者停用的維持停用；內建規則先改成固定 id（現在是 `builtin-${type}-${index}`，從中間刪一條後面全部錯位）（現在 `seedBuiltinRules` 見到任何內建規則就整個跳過，程式碼加的規則到不了已安裝的 App，見本機 `research-c1.md`）。規則維護方式（使用者 2026-12-15 決定）：使用者照舊在 App 裡自行增減規則（修正學習、刪除、停用），另外由 Claude 讀備份、直接增減或修改程式碼的內建規則，部署後送到 App；使用者的規則程式碼不碰，Claude 只列出建議刪除的清單、由使用者在設定頁刪；使用者規則優先順序較高，不會被內建規則蓋掉。不做設定頁修改規則、不做只匯入規則 | ✅ 完成（builtin-sync，2026-12-16 真機通過） |
 | R2 | 依真實資料整理內建規則（取代原 C2「使用者規則學成完整品名、幾乎不命中」）：Claude 讀備份，把使用者規則裡可推廣的寫成內建關鍵字、檢視既有內建規則；使用者自己的舊規則留在 App | ✅ 完成（builtin-content，2026-12-16 真機通過） |
+| R3 | 規則不在 App 內學（使用者 2026-12-22 決定，推翻 R1 的 2026-12-15 維護方式）：品項與店家規則都只由 Claude 依使用者上傳的載具 CSV／備份更新程式碼的內建規則；移除編輯頁與待確認頁的修正學習（「確認並記住規則」、逐項面板、「略過，只記住店家」）；設定頁保留停用內建、~~刪除舊使用者規則~~（改成每次開 App 同步清掉非內建規則，含還原舊備份後）；沒有品項的個人小店與超商紀錄進待確認；既有使用者規則這次一次刪掉；好市多改成內建（§3.3 量販店例外，C3 依賴）；新增內建 麥香魚／決明子／3rd Party In-Apps，`FIN補給` 不收（觸發點：累積 ≥ 2 次同類、0 次衝突）。重新評估觸發點：下次上傳 CSV 後，用部署當下規則量使用者看過的新紀錄，答錯率超過 5/119 的 2 倍。見 DECISIONS〈R3〉 | 實作完成，待真機驗收 |
 | C1 | 速食套餐被分成飲料 | **不做**（使用者 2026-12-15 決定）。研究結果留在本機 `research-c1.md`：~~店家規則救不了（品項有命中就不看店家）~~（C3 後只在命中不到一半、且店家有單一規則時看店家；備份上 C1 的速食紀錄沒有因此改變，多是 2 列中 1 列剛好一半）、補通用關鍵字＋「食物與飲料同時出現算飲食」可救 19/20；舊紀錄不回溯，自己在編輯頁改 |
 | C4 | 加值重複 | 查證不存在，不記 |
 
-另外四十四張 ticket：
+另外~~四十四~~四十張 ticket（R3 關掉 4 張，2026-12-22）：
 - 返回分析頁時展開與捲動消失：從佐證清單點進一筆再「← 返回」，清單收合、可能回到頁首（沒有 `keep-alive`、`scrollBehavior`）。使用者 2026-10-17 決定接受。觸發點：真機回報看完一筆回來找不到原本那條
 - 設定頁照片壓縮的無效輸入靜默忽略：`updatePhotoSetting` 在 `value <= 0` 時直接 return、沒有提示，`quality` 大於 1 也接受（B6a 只做分析頁）。觸發點：真機改壞照片參數，或 9b-3 驗收時另外：`migrateSettings` 只夾 `thresholds`，`photo.*`、`confidence.pendingBelow`、`backup.remindAfterDays` 沒有範圍，還原手改過的備份（例如 `photo.maxEdge: 1`）會讓之後的照片壞掉（REVIEW-2026-11-17 A5），一起處理
 - 記一筆讀 QR 時 `detectQrCodes` 回 `error`（例如 wasm 載入失敗）：畫面顯示原文、不進錯誤紀錄，「讀取發票失敗」字樣在 `onPickPhoto` 寫了兩次（結果分支與 catch）。觸發點：有人遇到 wasm 載入失敗，或 QrLab 下架時（`detectQrCodes` 兩頁共用，正確修法要改它的回傳；使用者 2026-10-16 決定，2026-10-18 改觸發點）
-- 待確認卡的死角：多品項卡改日期撞到另一張發票的 `invoiceKey`，按「確認並記住規則」展開逐項面板後「完成並確認」會失敗；面板開著時「修改」「放棄修改」停用（避免逐項草稿錯位），卡片上改不回日期，只能離開頁面（草稿全消失）或刪除。使用者 2026-10-15 決定接受。觸發點：有人真的遇到，或要讓逐項面板可以收起時
+- ~~待確認卡的死角：多品項卡改日期撞到另一張發票的 `invoiceKey`，按「確認並記住規則」展開逐項面板後「完成並確認」會失敗；面板開著時「修改」「放棄修改」停用（避免逐項草稿錯位），卡片上改不回日期，只能離開頁面（草稿全消失）或刪除。使用者 2026-10-15 決定接受。觸發點：有人真的遇到，或要讓逐項面板可以收起時~~（R3 移除逐項面板，2026-12-22 關閉）
 - `SettingsView.vue`、`QrLabView.vue` 的 `loadSamples` 在頁面卸載後才 resolve 時，建出的縮圖 object URL 不會被 revoke（小洩漏）。觸發點：QrLab 下架或設定頁樣本區改版時（`useThumbnails` 以 photoId 從 DB 讀縮圖，樣本已帶 `thumbBlob`，不適合硬套）
-- `multi_item_correction` 沒有產生點（design.md §6.2「略過」要記它）。P2，之後再評估實作（使用者 2026-10-14 決定，不刪）。卡點：待確認頁的「略過，只記住店家」會直接確認，這個事件型原因加上去會讓剛確認的紀錄立刻回到待確認；要實作得先想清楚它出現在哪裡（例如編輯頁的略過，或另一種不會進待確認的標記）。觸發點：使用者想回頭找「整筆改過分類的多品項紀錄」
-- §6.2 的 undo 沒做（B4.2a 正式承認不一致，目前只有提示文字）。觸發點：使用者回報誤記規則要去設定頁刪很麻煩
+- ~~`multi_item_correction` 沒有產生點（design.md §6.2「略過」要記它）。P2，之後再評估實作（使用者 2026-10-14 決定，不刪）。卡點：待確認頁的「略過，只記住店家」會直接確認，這個事件型原因加上去會讓剛確認的紀錄立刻回到待確認；要實作得先想清楚它出現在哪裡（例如編輯頁的略過，或另一種不會進待確認的標記）。觸發點：使用者想回頭找「整筆改過分類的多品項紀錄」~~（R3 從型別刪除，2026-12-22 關閉）
+- ~~§6.2 的 undo 沒做（B4.2a 正式承認不一致，目前只有提示文字）。觸發點：使用者回報誤記規則要去設定頁刪很麻煩~~（R3 後 App 不學規則，2026-12-22 關閉）
 - 改日期後 `invoiceKey` 撞到另一筆時不合併（`saveRecord` 有 catch 後合併，編輯與待確認卡沒有）。訊息已講人話（B4.2b-2 `userMessage`），合併仍未做。觸發點：使用者回報改日期存不了而需要合併
 - `rawRecognition` 只存解析後的結果，parser 有 bug 時事後救不回來。要不要另存原始 payload。觸發點：發現某張發票解析錯誤，而且想修回已存的紀錄時（使用者 2026-10-29 補觸發點）
 - 依規格把左右 QR 串接後再解析（含 Base64 模式，編碼參數 2）：規格上左右 QR 是一段連續的內容，現在左右分開切三元組，斷點不在品項邊界時會漏品項。P3，目前 0 筆實例。觸發點：第一次遇到參數 2，或合規發票出現「湊不成」note。官方範例 payload 的測試併在這裡做。境外電商（參數 3）在參數之後多兩個 10 碼金額欄位，會讓品項三元組錯位，一併在這裡評估
@@ -531,14 +532,14 @@ v1 的程式寫完了。接下來最有價值的不是寫功能，是**讓真實
 - QR 路徑不讀 `needsReclassify`：`createFromInvoice` 合併後品項變了也不會重跑分類（載具匯入已用 `applyClassification` 處理）。觸發點：QR 合併進既有紀錄後分類明顯錯誤
 - 組檔與匯入／還原重疊：`importLocked` 與還原選檔都不看 `preparing`，進備份頁那一輪組檔還沒結束就匯入或還原時，兩輪 `prepareFiles` 重疊；舊那一輪較晚結束會用匯入前的資料蓋掉新檔，並在 finally 把 `preparing` 改回 false（prepare-files 擋不住）。照片多、iPhone 組檔要好幾秒時才可能發生。觸發點：真機上匯入或還原後馬上匯出，拿到的是舊資料
 - 部分失敗後錯誤訊息被匯出清掉：備份頁重組時 zip 失敗、CSV 成功，使用者點「匯出 CSV」後 `exportCsv` 清掉 `errorMsg`，「完整備份」仍停用卻不再說明原因（prepare-files 不處理，使用者 2026-10-29 決定）。修法：組檔錯誤獨立成一個 ref，不被匯出動作清掉。觸發點：使用者回報完整備份鈕灰掉不知道為什麼
-- 店家品牌化不處理的格式：英文公司名（Inc.、Ltd.、International）、企業社／商行／工作室等字尾（rule-pattern 不縮短）。觸發點：設定頁「我修正的」看到切錯或沒推廣到分店的店家規則
+- ~~店家品牌化不處理的格式：英文公司名（Inc.、Ltd.、International）、企業社／商行／工作室等字尾（rule-pattern 不縮短）。觸發點：設定頁「我修正的」看到切錯或沒推廣到分店的店家規則~~（R3 刪除 `toBrand`，2026-12-22 關閉）
 - 還原預覽的「將寫入 N 筆紀錄」讀 manifest 宣稱的 `counts.records`，不是 `data.records.length`（照片數卻是實際值）；手改過的備份兩者可能不同（hardening 不處理）。觸發點：預覽筆數和還原後實際筆數對不上
 - 寫入成功但重新整理失敗，訊息說成失敗：編輯頁 `act()` 在寫入後 `refreshRecords()`，它失敗時走同一個 catch 顯示「操作失敗」，資料其實已寫入；備份頁匯入的同類情況見 `BackupView.test.ts` 的 `it.todo`（現在可以用 `IDBObjectStore.prototype.getAll` 製造失敗）。觸發點：使用者回報顯示失敗但資料其實改了
 - 「用發票資料存檔」沒有檢查儲存層是否初始化完成（文字的「存檔」有檢查 `state !== 'ready'`）。機率低，只記錄
 - 重跑時記憶體 settings 被蓋回：`runInit` 的 `settings.value = current` 在 `requestPersist` 之後才執行，這段期間在設定頁改了照片壓縮，記憶體裡的值會被蓋回舊的（DB 是對的）。觸發點：真機回報照片壓縮欄位跳回舊值
 - 備份頁不等初始化：`BackupView` 的 `onMounted(prepareFiles)` 不等 `initStorage`，首次安裝後直接冷啟動進 `/backup` 時，匯出檔可能在 seed 之前就組好。機率極低。觸發點：使用者回報第一次的匯出檔是空的
 - 還原後立刻跳提醒：備份檔裡的 `lastBackupAt` 是匯出前的值（`markBackedUp` 在匯出之後才寫），`restoreBackup` 整份覆蓋 settings，所以用最新備份還原後可能馬上顯示「該備份了」。使用者 2026-10-18 決定接受。觸發點：真機遇到時覺得吵
-- 死 code 清點：`StoragePort.close`（adapter 有實作、正式程式沒呼叫端）、`confirmRecord`（只有 `entryService.test.ts`、`carrierImportService.test.ts`、`RecordsView.test.ts` 在用）、`storage/index.ts` 的 `toIdbRange` 轉出（沒人從 index 匯入）、`runBlobRoundTrip`／`BlobRoundTrip`（Phase 2 真機自檢，沒有呼叫端）、`isStandardInvoiceNumber`（design.md:705 說「只供 UI 提示」，UI 沒接）、`StoragePort.query`／`KeyRange`／`toIdbRange`（只有 `buildCsvFile(range)` 有條件呼叫，UI 從不傳 range；CSV 日期區間使用者 2026-11-17 決定不做）。B7b 不動（使用者 2026-10-18 決定）。觸發點：下一次清理 port 或 storage 介面時；另外 `matchMode: 'regex'` 沒有任何產生點（UI 與內建規則全是 `contains`），卻用使用者字串建 RegExp（REVIEW-2026-11-17 A7）
+- 死 code 清點：`StoragePort.close`（adapter 有實作、正式程式沒呼叫端）、`confirmRecord`（只有 `entryService.test.ts`、`carrierImportService.test.ts`、`RecordsView.test.ts` 在用）、`storage/index.ts` 的 `toIdbRange` 轉出（沒人從 index 匯入）、`runBlobRoundTrip`／`BlobRoundTrip`（Phase 2 真機自檢，沒有呼叫端）、`isStandardInvoiceNumber`（design.md:705 說「只供 UI 提示」，UI 沒接）、`StoragePort.query`／`KeyRange`／`toIdbRange`（只有 `buildCsvFile(range)` 有條件呼叫，UI 從不傳 range；CSV 日期區間使用者 2026-11-17 決定不做）。B7b 不動（使用者 2026-10-18 決定）。另外 `RuleFilter.origin`（R3 後只剩 `ruleService.test.ts` 在用）。觸發點：下一次清理 port 或 storage 介面時；另外 `matchMode: 'regex'` 沒有任何產生點（UI 與內建規則全是 `contains`），卻用使用者字串建 RegExp（REVIEW-2026-11-17 A7）
 - 「null 類別 → 標籤，否則查表」有兩份實作：`useRecords.ts` 的 `categoryName` 與 `csv.ts` 的 `toCsv`（B7c 只把文案換成 `UNCATEGORIZED` 常數，沒合併）。觸發點：要改類別名稱的 fallback 時（例如刪除類別後的顯示）
 - 依匯入批次撤銷（bulk-delete 評估後不做）：紀錄沒有匯入批次識別，合併過的紀錄也回不到合併前的樣子，要改 schema 與備份格式。目前用「搜尋 → 全選目前結果 → 刪除」代替。觸發點：搜尋加全選圈不出某次匯入的範圍
 - 紀錄頁沒有依月份或來源篩選（bulk-delete 不做）：多選刪除只能靠搜尋店家、品項、類別圈範圍。觸發點：要刪某個月或所有載具紀錄時，搜尋加全選不夠用
@@ -546,7 +547,7 @@ v1 的程式寫完了。接下來最有價值的不是寫功能，是**讓真實
 - 多選刪除：iOS 用中文輸入法改搜尋關鍵字後，列上的勾勾似乎沒清空（2026-10-26 真機驗收回報，當時沒注意底部「已選」列與列表是否已篩選）。jsdom 下一般輸入與模擬組字都會清空；組字中（還沒選字）關鍵字不更新，勾選維持是預期行為。下次照這個順序觀察：勾 2 筆 → 打中文並選字送出 → 看列表是否篩選、底部列是否消失、勾勾是否還在 → 再用英文試一次。底部列還在＝狀態沒清（看 `watch(keyword)`／v-model 組字）；底部列消失但勾勾在＝DOM 的 `checked` 沒同步（可改成依 `selected` 重建 checkbox）。觸發點：再次重現
 - 整頁金額千分位：多數頁面金額是 `$4560`，只有分析頁佐證清單是 `$1,300`（B6b）。month-overview 沿用不加千分位，整頁統一要一起改紀錄頁、待確認頁、編輯頁、備份頁與測試斷言。觸發點：使用者覺得大額金額難讀
 - 錯誤層反向依賴：`errors/handleError.ts` 為了拿例外型別 import `services/entryService`、`backup/backup`、`services/carrierImportService`，`EXPECTED` 清單要手動維護（`CarrierImportChoiceError`、`BuiltinRuleDeleteError` 沒列，目前被 UI 擋住）。修法：`ExpectedError` 基底類別（REVIEW-2026-11-17 B1）。觸發點：出現沒列進清單的預期例外，或要再新增一種預期例外
-- 拆 `entryService.ts`（526 行）：分類載入、文字建檔、修正學習、待確認解決、批次確認、品項對位、照片、刪除都在一檔；純搬移成 `classifyService`／`correctionService`，其餘併入既有 `recordService`。順手把 `correctCategory` 的規則與紀錄改成同一個 transaction（目前分兩個，紀錄寫入失敗時規則已學成，機率極低；REVIEW-2026-11-17 A1、B2）。觸發點：要動 `resolvePending` 或 `correctCategory` 的邏輯時（使用者 2026-11-25 改的觸發點；原「下一個碰 entryService 的批次」在 pending-bulk-confirm 時已碰到但沒做）
+- 拆 `entryService.ts`（~~526~~ 433 行，R3 後）：分類載入、文字建檔、~~修正學習、~~待確認解決、批次確認、品項對位、照片、刪除都在一檔；純搬移成 `classifyService`~~／`correctionService`~~，其餘併入既有 `recordService`。~~順手把 `correctCategory` 的規則與紀錄改成同一個 transaction（目前分兩個，紀錄寫入失敗時規則已學成，機率極低；REVIEW-2026-11-17 A1、B2）。~~（R3 後 `correctCategory` 只寫紀錄，這半已消失）R3 碰到下面的觸發點但拆檔不在範圍，未做。觸發點：要動 `resolvePending` 或 `correctCategory` 的邏輯時（使用者 2026-11-25 改的觸發點；原「下一個碰 entryService 的批次」在 pending-bulk-confirm 時已碰到但沒做）
 - 寫入後自動重新整理：共用狀態靠每頁 `onMounted(refreshRecords)` 與每個寫入點後手動 refresh，record-edit-categories 修過一次漏呼叫（REVIEW-2026-11-17 B3）。觸發點：下一次又出現「忘了重新整理」的 bug
 - 搜尋不轉全形半形：紀錄頁搜尋只 `toLowerCase`，「ＡＢＣ」搜不到「ABC」；分類比對那邊有用 `normalizeInput`（REVIEW-2026-11-17 B8）。觸發點：使用者打全形字搜尋找不到
 - 合併時品項金額來源不一致：`mergeRecords` 品項是「項數多者勝」，手輸或 QR 的品項比載具多時，載具的單品小計會被丟掉；QR 品項金額恆 `null`、載具是小計（REVIEW-2026-11-17 A6／C9）。觸發點：分析頁重複購買的金額明顯估錯

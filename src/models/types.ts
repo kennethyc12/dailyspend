@@ -10,7 +10,6 @@ export type PendingReason =
   | 'amount_mismatch'
   | 'duplicate_conflict'
   | 'ambiguous_item_tokens'
-  | 'multi_item_correction'
   | 'missing_merchant'
   | 'missing_invoice_date'
   | 'tokens_after_amount'

@@ -1,16 +1,9 @@
-import type { PendingReason, Photo, RecordItem, Rule, SpendRecord } from '@/models/types'
+import type { PendingReason, Photo, RecordItem, SpendRecord } from '@/models/types'
 import type { StoragePort } from '@/storage'
 import { parseQuickInput, type BlockingError, type QuickInputParse } from '@/parsing/quickInput'
 import { classifyWithRules } from '@/classify/ruleClassifier'
 import type { ClassifyInput } from '@/classify/port'
-import { planCorrection, type CorrectionPlan, type CorrectionScope } from '@/classify/correction'
-import {
-  applyCorrection,
-  bumpHits,
-  loadActiveRules,
-  recordHits,
-  writeCorrection,
-} from './ruleService'
+import { bumpHits, loadActiveRules, recordHits } from './ruleService'
 import { prepareRecord, saveRecord, type SaveOutcome } from './recordService'
 import type { Settings } from '@/models/types'
 import { ISO_DATE, isValidYmd, parseIso } from '@/analysis/dates'
@@ -135,8 +128,8 @@ export interface BatchConfirmResult {
 }
 
 /**
- * 多選後一次指定類別並確認（pending-bulk-confirm）。不學規則：多品項整筆改類別不自動學（§6.2）、
- * 超商不設店家規則（§3.3）。單一 transaction，讀 DB 當下的值，期間被改過的跳過。
+ * 多選後一次指定類別並確認（pending-bulk-confirm）。不學規則（R3 後 App 不學規則）。
+ * 單一 transaction，讀 DB 當下的值，期間被改過的跳過。
  */
 export async function confirmPendingBatch(
   storage: StoragePort,
@@ -181,109 +174,44 @@ export function applyClassification(record: SpendRecord, out: Classified): Spend
   }
 }
 
-export interface CorrectionResult {
-  record: SpendRecord
-  plan: CorrectionPlan
-}
-
-/**
- * 使用者修正分類：更新紀錄，並依 §6.2 決定要不要同時學成規則。
- * 多品項改整筆時 plan 會是 `needs_per_item`，此時只改紀錄、不建規則。
- */
+/** 使用者修正整筆分類：只改這筆紀錄（R3：App 不學規則）。 */
 export async function correctCategory(
   storage: StoragePort,
   record: SpendRecord,
   targetCategoryId: string,
-  scope: CorrectionScope = { kind: 'record' },
-  opts: { skipPerItem?: boolean; now?: number } = {},
-): Promise<CorrectionResult> {
-  const now = opts.now ?? Date.now()
-  const existingRules = await storage.getAll<Rule>('rules')
-
-  const plan = planCorrection({
-    merchant: record.merchant || null,
-    items: record.items,
-    targetCategoryId,
-    scope,
-    skipPerItem: opts.skipPerItem,
-    existingRules,
-    now,
+  now = Date.now(),
+): Promise<SpendRecord> {
+  const prepared = prepareRecord({
+    ...record,
+    categoryId: targetCategoryId,
+    categorySource: 'user',
+    classifyConfidence: 1,
+    pendingReasons: record.pendingReasons.filter((r) => !CATEGORY_REASONS.includes(r)),
+    updatedAt: now,
   })
-  await applyCorrection(storage, plan)
-
-  const items =
-    scope.kind === 'item'
-      ? record.items.map((it, i) =>
-          i === scope.index ? { ...it, categoryId: targetCategoryId } : it,
-        )
-      : record.items
-
-  const next: SpendRecord =
-    scope.kind === 'item'
-      ? { ...record, items, updatedAt: now }
-      : {
-          ...record,
-          items,
-          categoryId: targetCategoryId,
-          categorySource: 'user',
-          classifyConfidence: 1,
-          pendingReasons: record.pendingReasons.filter((r) => !CATEGORY_REASONS.includes(r)),
-          updatedAt: now,
-        }
-
-  const prepared = prepareRecord(next)
   await storage.put('records', prepared)
-
-  return { record: prepared, plan }
+  return prepared
 }
 
 export interface ResolveOptions {
   /** 卡片上的草稿類別。null = 沒選，維持紀錄現在的類別。 */
   categoryId: string | null
-  /** 「確認並記住規則」。 */
-  remember: boolean
-  /** 逐項面板的「略過，只記住店家」。 */
-  skipPerItem?: boolean
   /** 就地編輯時重分類命中、且最後採用了重分類結果的規則（B4.2b-2）。 */
   hitRuleIds?: string[]
   now?: number
 }
 
-export type ResolveResult =
-  | { kind: 'needs_per_item'; itemNames: string[] }
-  /** learned 為 null 且 remember 為 true：沒有店家或品項可記，只確認。 */
-  | { kind: 'confirmed'; record: SpendRecord; learned: Rule | null }
-
 /**
- * §10 待確認卡的「確認」與「確認並記住規則」（B4.2a）。
- * 確認清空全部原因、不經過 prepareRecord（同 confirmRecord，理由見 B4.1）。
- * 規則與紀錄同一個 transaction：不會出現「規則學了、紀錄還在待確認」。
+ * §10 待確認卡的「確認」。清空全部原因、不經過 prepareRecord（同 confirmRecord，理由見 B4.1）。
+ * 命中次數與紀錄同一個 transaction。
  */
 export async function resolvePending(
   storage: StoragePort,
   record: SpendRecord,
   opts: ResolveOptions,
-): Promise<ResolveResult> {
+): Promise<SpendRecord> {
   const now = opts.now ?? Date.now()
   const categoryId = opts.categoryId ?? record.categoryId
-  if (opts.remember && categoryId === null) {
-    throw new ValidationError('請先選類別', 'category')
-  }
-
-  let plan: CorrectionPlan | null = null
-  if (opts.remember && categoryId !== null) {
-    plan = planCorrection({
-      merchant: record.merchant || null,
-      items: record.items,
-      targetCategoryId: categoryId,
-      scope: { kind: 'record' },
-      skipPerItem: opts.skipPerItem,
-      existingRules: await storage.getAll<Rule>('rules'),
-      now,
-    })
-    if (plan.kind === 'needs_per_item') return plan
-  }
-
   // 只有類別真的改了才算使用者指定；確認規則猜的結果不改來源
   const changed = categoryId !== record.categoryId
   const next: SpendRecord = {
@@ -294,32 +222,11 @@ export async function resolvePending(
     updatedAt: now,
   }
 
-  const learned = await storage.transaction(['rules', 'records'], async (tx) => {
-    const rule = plan ? await writeCorrection(tx, plan) : null
+  await storage.transaction(['rules', 'records'], async (tx) => {
     if (opts.hitRuleIds?.length) await bumpHits(tx, opts.hitRuleIds, now)
     await tx.put('records', next)
-    return rule
   })
-  return { kind: 'confirmed', record: next, learned }
-}
-
-/** 逐項面板選類別：立即學品項規則，紀錄等「完成並確認」再寫（B4.2b-2）。 */
-export async function learnItemRule(
-  storage: StoragePort,
-  items: { name: string }[],
-  index: number,
-  categoryId: string,
-  now = Date.now(),
-): Promise<Rule | null> {
-  const plan = planCorrection({
-    merchant: null,
-    items,
-    targetCategoryId: categoryId,
-    scope: { kind: 'item', index },
-    existingRules: await storage.getAll<Rule>('rules'),
-    now,
-  })
-  return applyCorrection(storage, plan)
+  return next
 }
 
 /** §10 的「確認」：使用者看過了，清掉所有待確認原因。 */

@@ -1,6 +1,6 @@
 # DailySpend
 
-個人記帳 PWA。輸入「全家 咖啡 55」就存檔，規則自動分類，分錯時改一次就會記住。
+個人記帳 PWA。輸入「全家 咖啡 55」就存檔，規則自動分類，分錯時改這一筆、規則隨 App 更新。
 
 **https://kennethyc12.github.io/dailyspend/**
 
@@ -78,7 +78,7 @@ src/
 ├── models/      資料型別定義
 ├── storage/     StoragePort 介面 + IndexedDB 實作 + schema
 ├── parsing/     快速輸入切詞
-├── classify/    規則比對 + 修正學習
+├── classify/    規則比對 + 內建規則同步
 ├── dedupe/      發票去重鍵與欄位級合併
 ├── analysis/    四條分析規則
 ├── backup/      CSV、zip 備份、Web Share

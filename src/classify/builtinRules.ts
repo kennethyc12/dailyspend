@@ -7,15 +7,16 @@ type Seed = [id: string, type: RuleType, pattern: string, categoryId: string]
  * id 寫死、永不重用：手機上的停用狀態與命中次數靠 id 對回（`syncBuiltinRules`）。
  * 新規則用 `builtin-${type}-${NEXT_BUILTIN_N}`，之後把 NEXT_BUILTIN_N 加 1；刪掉的號碼不再使用。
  */
-export const NEXT_BUILTIN_N = 116
+export const NEXT_BUILTIN_N = 120
 
 /**
- * 起始規則，只求涵蓋最常見的幾類，其餘交給 §6.2 的修正學習長出來。
+ * App 內不學規則（R3），其餘由 Claude 依使用者的備份補進來。
  *
  * 刻意不收的店家：7-11、全家、萊爾富、OK超商、全聯、家樂福、大潤發。
  * 它們橫跨飲料 / 飲食 / 日用品，猜一個預設值會系統性低估被猜走的那類，
  * 進而污染 §8 的建議排序（§3.3 定案：無品項時直接進待確認）。
  * 品項關鍵字不受此限（依品項判斷，不是替店家猜）。
+ * 量販店例外：好市多（§3.3，使用者自己的規則與手改紀錄都是日用品，C3 部分命中時靠它）。
  */
 const SEEDS: Seed[] = [
   ['builtin-itemKeyword-0', 'itemKeyword', '咖啡', 'drink'],
@@ -44,6 +45,7 @@ const SEEDS: Seed[] = [
   ['builtin-itemKeyword-75', 'itemKeyword', '西米露', 'drink'],
   ['builtin-itemKeyword-76', 'itemKeyword', '冰美', 'drink'],
   ['builtin-itemKeyword-77', 'itemKeyword', '熱美', 'drink'],
+  ['builtin-itemKeyword-117', 'itemKeyword', '決明子', 'drink'],
   // 「X-餐飲-茶飲」同時中 餐飲（飲食）與 茶飲（飲料），同長度會 ambiguous；較長的這條勝出
   ['builtin-itemKeyword-78', 'itemKeyword', '餐飲-茶飲', 'drink'],
 
@@ -81,6 +83,7 @@ const SEEDS: Seed[] = [
   ['builtin-itemKeyword-95', 'itemKeyword', '涼麵', 'food'],
   ['builtin-itemKeyword-96', 'itemKeyword', '白飯', 'food'],
   ['builtin-itemKeyword-97', 'itemKeyword', '黑輪', 'food'],
+  ['builtin-itemKeyword-116', 'itemKeyword', '麥香魚', 'food'],
   // 百貨公司美食街的發票品項常只寫「餐飲」「食品」
   ['builtin-itemKeyword-98', 'itemKeyword', '餐飲', 'food'],
   ['builtin-itemKeyword-99', 'itemKeyword', '食品', 'food'],
@@ -131,6 +134,7 @@ const SEEDS: Seed[] = [
   ['builtin-itemKeyword-111', 'itemKeyword', '月租費', 'subscription'],
   ['builtin-itemKeyword-112', 'itemKeyword', 'Digital Storage', 'subscription'],
   ['builtin-itemKeyword-113', 'itemKeyword', 'YouTube', 'subscription'],
+  ['builtin-itemKeyword-118', 'itemKeyword', '3rd Party In-Apps', 'subscription'],
 
   ['builtin-merchant-51', 'merchant', 'Netflix', 'subscription'],
   ['builtin-merchant-52', 'merchant', 'Spotify', 'subscription'],
@@ -149,6 +153,8 @@ const SEEDS: Seed[] = [
   ['builtin-merchant-62', 'merchant', '台灣高速鐵路', 'transport'],
   ['builtin-merchant-63', 'merchant', '臺灣鐵路', 'transport'],
   ['builtin-merchant-115', 'merchant', '威摩', 'transport'],
+
+  ['builtin-merchant-119', 'merchant', '好市多', 'daily'],
 ]
 
 export function builtinRules(now = Date.now()): Rule[] {

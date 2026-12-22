@@ -161,12 +161,11 @@ describe('R2 新規則', () => {
   const classify = (merchant: string | null, items: string[]) =>
     classifyWithRules({ merchant, items: items.map((name) => ({ name })) }, rules)
 
-  it('id、類型、pattern、類別與字面表一致，總數 = 既有 + R2', () => {
+  it('id、類型、pattern、類別與字面表一致', () => {
     const byId = new Map(rules.map((r) => [r.id, r]))
     for (const [id, type, pattern, categoryId] of R2) {
       expect(byId.get(id), id).toMatchObject({ type, pattern, categoryId })
     }
-    expect(rules).toHaveLength(LEGACY.length + R2.length)
   })
 
   it.each(R2)('%s「%s %s」能分到自己的類別', (_id, type, pattern, categoryId) => {
@@ -206,5 +205,58 @@ describe('R2 新規則', () => {
     ['Anthropic PBC', 'subscription'],
   ])('店家「%s」→ %s', (merchant, categoryId) => {
     expect(classify(merchant, []).categoryId).toBe(categoryId)
+  })
+})
+
+// R3（2026-12-22）加的規則
+const R3: [string, RuleType, string, string][] = [
+  ['builtin-itemKeyword-116', 'itemKeyword', '麥香魚', 'food'],
+  ['builtin-itemKeyword-117', 'itemKeyword', '決明子', 'drink'],
+  ['builtin-itemKeyword-118', 'itemKeyword', '3rd Party In-Apps', 'subscription'],
+  ['builtin-merchant-119', 'merchant', '好市多', 'daily'],
+]
+
+describe('R3 新規則', () => {
+  const rules = builtinRules(0)
+  const classify = (merchant: string | null, items: string[]) =>
+    classifyWithRules({ merchant, items: items.map((name) => ({ name })) }, rules)
+
+  it('id、類型、pattern、類別與字面表一致，總數 = 既有 + R2 + R3', () => {
+    const byId = new Map(rules.map((r) => [r.id, r]))
+    for (const [id, type, pattern, categoryId] of R3) {
+      expect(byId.get(id), id).toMatchObject({ type, pattern, categoryId })
+    }
+    expect(rules).toHaveLength(LEGACY.length + R2.length + R3.length)
+  })
+
+  it.each([
+    ['某店', ['麥香魚堡'], 'food'],
+    ['某店', ['決明子冷泡'], 'drink'],
+    ['某店', ['Subscription 3rd Party In-Apps'], 'subscription'],
+  ])('%s %s → %s', (merchant, items, categoryId) => {
+    expect(classify(merchant, items)).toMatchObject({ categoryId, pendingReasons: [] })
+  })
+
+  it('麥香魚堡＋可樂平手：保留先出現的品項類別，信心 0.7、不進待確認', () => {
+    expect(classify('某店', ['麥香魚堡', '可樂'])).toMatchObject({
+      categoryId: 'food',
+      classifyConfidence: 0.7,
+      pendingReasons: [],
+    })
+  })
+
+  it('好市多分店沒有品項 → 日用品', () => {
+    expect(classify('好市多股份有限公司某某分公司', [])).toMatchObject({
+      categoryId: 'daily',
+      pendingReasons: [],
+    })
+  })
+
+  it('好市多品項只命中 1/3 → 改用店家規則（C3），日用品、信心 0.8', () => {
+    expect(classify('好市多', ['麥茶', '拖鞋', '毛巾'])).toMatchObject({
+      categoryId: 'daily',
+      classifyConfidence: 0.8,
+      pendingReasons: [],
+    })
   })
 })

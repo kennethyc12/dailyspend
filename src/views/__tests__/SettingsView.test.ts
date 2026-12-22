@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import SettingsView from '@/views/SettingsView.vue'
 import type { Rule, Settings } from '@/models/types'
 import { IndexedDbAdapter, setStorage } from '@/storage'
-import { learnItemRule } from '@/services/entryService'
 import { saveSample } from '@/services/sampleService'
 import { deferred, photoFromFile } from '@/test/fixtures'
 import { button, failPutOn, field, mountView, useViewTest, waitForText } from '@/test/mountView'
@@ -41,8 +40,7 @@ function ruleRow(wrapper: VueWrapper, pattern: string) {
   return wrapper.findAll('li').find((l) => l.find('strong').exists() && l.find('strong').text() === pattern)
 }
 
-async function showBuiltin(wrapper: VueWrapper) {
-  await button(wrapper, '內建').trigger('click')
+async function rulesLoaded(wrapper: VueWrapper) {
   await vi.waitFor(() => button(wrapper, '停用'))
 }
 
@@ -54,7 +52,7 @@ const saved = async () => (await storage().get<Settings>('settings', 'settings')
 describe('設定頁：既有行為', () => {
   it('停用內建規則，重新進頁仍是停用', async () => {
     const wrapper = await open()
-    await showBuiltin(wrapper)
+    await rulesLoaded(wrapper)
     const row = wrapper.findAll('li').find((l) => l.text().includes('停用'))!
     const pattern = row.find('strong').text()
     await row.findAll('button').find((b) => b.text() === '停用')!.trigger('click')
@@ -62,19 +60,37 @@ describe('設定頁：既有行為', () => {
     wrapper.unmount()
 
     const again = await open()
-    await button(again, '內建').trigger('click')
     await vi.waitFor(() => expect(ruleRow(again, pattern)!.text()).toContain('啟用'))
   })
 
-  it('刪除我修正的規則', async () => {
-    await learnItemRule(storage(), [{ name: '甲甲' }], 0, 'food')
-    const wrapper = await open()
-    await waitForText(wrapper, '甲甲')
-    await button(wrapper, '刪除').trigger('click')
-
-    await waitForText(wrapper, '還沒有任何修正學來的規則。')
-    const learned = (await storage().getAll<Rule>('rules')).filter((r) => r.origin === 'userCorrection')
-    expect(learned).toEqual([])
+  it('同步失敗時還留著的非內建規則也看得到（不過濾 origin）', async () => {
+    await storage().put('rules', {
+      id: 'legacy-1',
+      type: 'itemKeyword',
+      pattern: '某某舊規則',
+      matchMode: 'contains',
+      categoryId: 'food',
+      priority: 400,
+      origin: 'userCorrection',
+      isActive: true,
+      hitCount: 0,
+      lastHitAt: null,
+      createdAt: 0,
+      updatedAt: 0,
+    } satisfies Rule)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const realDelete = IDBObjectStore.prototype.delete
+    vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['delete']>
+    ) {
+      if (this.name === 'rules') throw new DOMException('quota', 'QuotaExceededError')
+      return realDelete.apply(this, args)
+    })
+    const wrapper = await mountView(SettingsView, '/settings')
+    await vi.waitFor(() => expect(useStorageStatus().state.value).toBe('failed'))
+    await waitForText(wrapper, '某某舊規則')
+    clearErrors()
   })
 
   it('刪除樣本', async () => {
@@ -129,7 +145,7 @@ describe('設定頁：非預期錯誤（B5b）', () => {
   it('停用規則時寫入失敗：說明情境並記下錯誤', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const wrapper = await open()
-    await showBuiltin(wrapper)
+    await rulesLoaded(wrapper)
     failPutOn('rules')
     await button(wrapper, '停用').trigger('click')
 

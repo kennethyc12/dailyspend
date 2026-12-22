@@ -2,7 +2,7 @@
 import type { DOMWrapper, VueWrapper } from '@vue/test-utils'
 import { IDBObjectStore } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Category, SpendRecord } from '@/models/types'
+import type { Category, Rule, SpendRecord } from '@/models/types'
 import RecordEditView from '@/views/RecordEditView.vue'
 import { createFromText } from '@/services/entryService'
 import { prepareRecord } from '@/services/recordService'
@@ -234,38 +234,17 @@ describe('編輯紀錄：其他動作不會蓋掉還沒存的修改（#3）', ()
     expect(after!.amount).toBe(99)
   })
 
-  async function openPerItem(): Promise<{ wrapper: VueWrapper; id: string }> {
-    // 多品項改整筆分類會回 needs_per_item，逐項面板才會出現；這一步在改金額之前做完
+  it('多品項改整筆分類：不出現逐項面板，不建規則', async () => {
     const before = await textRecord('家樂福 衛生紙 洗髮精 100')
     const wrapper = await openEditor(before.id)
     const select = field(wrapper, '類別')
     await select.setValue(otherOption(select, before.categoryId))
-    await waitForText(wrapper, '略過，只記住店家')
-    await settled(wrapper)
-    return { wrapper, id: before.id }
-  }
+    await waitForText(wrapper, '已更新分類')
 
-  it('逐項指定分類', async () => {
-    const { wrapper, id } = await openPerItem()
-
-    await field(wrapper, '金額').setValue('99')
-    const itemSelect = field(wrapper, '衛生紙')
-    await itemSelect.setValue(otherOption(itemSelect, null))
-    await settled(wrapper)
-    await saveForm(wrapper)
-
-    expect(await amountOf(id)).toBe(99)
-  })
-
-  it('略過逐項指定', async () => {
-    const { wrapper, id } = await openPerItem()
-
-    await field(wrapper, '金額').setValue('99')
-    await button(wrapper, '略過，只記住店家').trigger('click')
-    await settled(wrapper)
-    await saveForm(wrapper)
-
-    expect(await amountOf(id)).toBe(99)
+    expect(wrapper.text()).not.toContain('逐項指定')
+    expect(wrapper.text()).not.toContain('略過，只記住店家')
+    const rules = await storage().getAll<Rule>('rules')
+    expect(rules.every((r) => r.origin === 'builtin')).toBe(true)
   })
 
   it('換照片', async () => {

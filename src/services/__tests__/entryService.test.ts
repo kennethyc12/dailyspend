@@ -14,7 +14,6 @@ import {
   deleteRecord,
   deleteRecords,
   getRecord,
-  learnItemRule,
   resolvePending,
   updateRecordFields,
   ValidationError,
@@ -113,86 +112,33 @@ describe('修正分類（§6.2 在真實流程中）', () => {
     // B4.1 之前存下的舊資料：店家已補上，原因還掛著。
     await storage.put('records', stale)
 
-    const { record } = await correctCategory(storage, stale, 'food')
+    const record = await correctCategory(storage, stale, 'food')
     expect(record.pendingReasons).toEqual([])
     expect(record.status).toBe('confirmed')
   })
 
-  it('單品項修正後建立規則，下一筆同品項直接分對', async () => {
-    await createFromText(storage, '小農 地瓜 60', NOW)
-    const first = await only()
-    expect(first.categoryId).toBeNull()
-
-    const { plan } = await correctCategory(storage, first, 'food')
-    expect(plan.kind).toBe('create')
-
-    await createFromText(storage, '全聯 地瓜 45', NOW)
-    const all = await storage.getAll<SpendRecord>('records')
-    const second = all.find((r) => r.merchant === '全聯')!
-    expect(second.categoryId).toBe('food')
-    expect(second.status).toBe('confirmed')
-  })
-
-  it('品名等於內建關鍵字：內建規則不變，另建使用者規則，下一筆分到新類別', async () => {
-    await createFromText(storage, '全家 咖啡 50', NOW)
-    const first = await only()
-    expect(first.categoryId).toBe('drink')
-
-    const { plan } = await correctCategory(storage, first, 'food')
-    expect(plan).toMatchObject({ kind: 'create', rule: { pattern: '咖啡', origin: 'userCorrection' } })
-    expect((await storage.get<Rule>('rules', 'builtin-itemKeyword-0'))?.categoryId).toBe('drink')
-
-    await createFromText(storage, '萊爾富 咖啡 45', NOW)
-    const all = await storage.getAll<SpendRecord>('records')
-    expect(all.find((r) => r.merchant === '萊爾富')?.categoryId).toBe('food')
-  })
-
-  it('修正後紀錄轉為 user 來源並離開待確認', async () => {
+  it('修正後紀錄轉為 user 來源並離開待確認，不建規則', async () => {
     await createFromText(storage, '蝦皮 320', NOW)
-    const { record } = await correctCategory(storage, await only(), 'fun')
+    const record = await correctCategory(storage, await only(), 'fun')
 
     expect(record.categoryId).toBe('fun')
     expect(record.categorySource).toBe('user')
     expect(record.status).toBe('confirmed')
     expect(record.pendingReasons).toEqual([])
+    expect(await only()).toEqual(record)
+    expect((await storage.getAll<Rule>('rules')).every((r) => r.origin === 'builtin')).toBe(true)
   })
 
-  it('多品項整筆修正不建品項規則，回傳 needs_per_item', async () => {
-    await createFromText(storage, '全聯 雞胸 不明物 300', NOW)
-    const { plan, record } = await correctCategory(storage, await only(), 'food')
-
-    expect(plan.kind).toBe('needs_per_item')
-    expect(record.categoryId).toBe('food')
-
-    const rules = await storage.getAll<Rule>('rules')
-    expect(rules.find((r) => r.pattern === '不明物')).toBeUndefined()
-  })
-
-  it('逐項指定會各建一條品項規則', async () => {
-    await createFromText(storage, '全聯 雞胸 不明物 300', NOW)
-    let r = await only()
-    r = (await correctCategory(storage, r, 'food', { kind: 'item', index: 0 })).record
-    r = (await correctCategory(storage, r, 'daily', { kind: 'item', index: 1 })).record
-
-    expect(r.items.map((i) => i.categoryId)).toEqual(['food', 'daily'])
-    const rules = await storage.getAll<Rule>('rules')
-    expect(rules.find((x) => x.pattern === '雞胸')?.categoryId).toBe('food')
-    expect(rules.find((x) => x.pattern === '不明物')?.categoryId).toBe('daily')
-  })
-
-  it('略過逐項指定時只建店家規則', async () => {
-    await createFromText(storage, '某店 雞胸 不明物 300', NOW)
-    const r = await only()
-    await correctCategory(storage, r, 'food', { kind: 'record' }, { skipPerItem: true })
-
-    const rules = await storage.getAll<Rule>('rules')
-    const learned = rules.filter((x) => x.origin === 'userCorrection')
-    expect(learned).toHaveLength(1)
-    expect(learned[0]).toMatchObject({ type: 'merchant', pattern: '某店' })
+  it('多品項整筆修正：只改這筆，不建規則', async () => {
+    await createFromText(storage, '某店 雞胸 衛生紙 300', NOW)
+    const before = await storage.count('rules')
+    const record = await correctCategory(storage, await only(), 'food')
+    expect(record).toMatchObject({ categoryId: 'food', categorySource: 'user' })
+    expect(await storage.count('rules')).toBe(before)
   })
 })
 
-describe('待確認的確認與記住規則（B4.2a）', () => {
+describe('待確認的確認（B4.2a，R3 後不學規則）', () => {
   const learnedRules = async () =>
     (await storage.getAll<Rule>('rules')).filter((r) => r.origin === 'userCorrection')
 
@@ -200,12 +146,11 @@ describe('待確認的確認與記住規則（B4.2a）', () => {
     await createFromText(storage, '某店 320', NOW)
     const out = await resolvePending(storage, await only(), {
       categoryId: 'fun',
-      remember: false,
       now: NOW + 1,
     })
 
-    expect(out.kind).toBe('confirmed')
     const r = await only()
+    expect(out).toEqual(r)
     expect(r).toMatchObject({
       status: 'confirmed',
       categoryId: 'fun',
@@ -215,71 +160,12 @@ describe('待確認的確認與記住規則（B4.2a）', () => {
     expect(await learnedRules()).toHaveLength(0)
   })
 
-  it('確認並記住：沒有品項 → 店家規則', async () => {
-    await createFromText(storage, '某店 320', NOW)
-    const out = await resolvePending(storage, await only(), { categoryId: 'fun', remember: true })
-
-    expect(out.kind === 'confirmed' && out.learned).toMatchObject({
-      type: 'merchant',
-      pattern: '某店',
-      categoryId: 'fun',
-    })
-    expect((await only()).status).toBe('confirmed')
-    expect(await learnedRules()).toHaveLength(1)
-  })
-
-  it('確認並記住：一個品項 → 品項規則', async () => {
-    await createFromText(storage, '某店 不明物 320', NOW)
-    const out = await resolvePending(storage, await only(), { categoryId: 'fun', remember: true })
-
-    expect(out.kind === 'confirmed' && out.learned).toMatchObject({
-      type: 'itemKeyword',
-      pattern: '不明物',
-    })
-  })
-
-  it('確認並記住：多個品項 → needs_per_item，什麼都不寫', async () => {
-    await createFromText(storage, '某店 甲甲 乙乙 100', NOW)
-    const before = await only()
-    const out = await resolvePending(storage, before, { categoryId: 'fun', remember: true })
-
-    expect(out).toEqual({ kind: 'needs_per_item', itemNames: ['甲甲', '乙乙'] })
-    expect(await only()).toEqual(before)
-    expect(await learnedRules()).toHaveLength(0)
-  })
-
-  it('多個品項略過逐項指定 → 店家規則並確認', async () => {
-    await createFromText(storage, '某店 甲甲 乙乙 100', NOW)
-    const out = await resolvePending(storage, await only(), {
-      categoryId: 'fun',
-      remember: true,
-      skipPerItem: true,
-    })
-
-    expect(out.kind === 'confirmed' && out.learned).toMatchObject({
-      type: 'merchant',
-      pattern: '某店',
-    })
-    expect((await only()).status).toBe('confirmed')
-  })
-
-  it('沒有店家也沒有品項：沒東西可記，照樣確認', async () => {
-    await createFromText(storage, '320', NOW)
-    expect((await only()).pendingReasons).toContain('missing_merchant')
-
-    const out = await resolvePending(storage, await only(), { categoryId: 'fun', remember: true })
-
-    expect(out.kind === 'confirmed' && out.learned).toBeNull()
-    expect(await only()).toMatchObject({ status: 'confirmed', pendingReasons: [] })
-    expect(await learnedRules()).toHaveLength(0)
-  })
-
   it('類別沒改就確認：維持規則判斷的來源與信心', async () => {
     await createFromText(storage, '全家 咖啡 55 麵包', NOW)
     const before = await only()
     expect(before.categoryId).toBe('drink')
 
-    await resolvePending(storage, before, { categoryId: 'drink', remember: false })
+    await resolvePending(storage, before, { categoryId: 'drink' })
 
     expect(await only()).toMatchObject({
       status: 'confirmed',
@@ -287,31 +173,6 @@ describe('待確認的確認與記住規則（B4.2a）', () => {
       categorySource: 'rule',
       classifyConfidence: before.classifyConfidence,
     })
-  })
-
-  it('記住但沒有類別 → ValidationError，資料不變', async () => {
-    await createFromText(storage, '某店 320', NOW)
-    const before = await only()
-
-    await expect(
-      resolvePending(storage, before, { categoryId: null, remember: true }),
-    ).rejects.toBeInstanceOf(ValidationError)
-    expect(await only()).toEqual(before)
-  })
-
-  it('規則與紀錄同一個 transaction：紀錄寫入失敗時規則也不留', async () => {
-    await createFromText(storage, '某店 320', NOW)
-    const pending = await only()
-    await storage.put('records', { ...pending, id: 'other', invoiceKey: 'K' })
-    // 業務上不會發生：故意讓紀錄撞 unique index，模擬寫入失敗
-    const colliding: SpendRecord = { ...pending, invoiceKey: 'K' }
-
-    await expect(
-      resolvePending(storage, colliding, { categoryId: 'fun', remember: true }),
-    ).rejects.toThrow()
-
-    expect(await learnedRules()).toHaveLength(0)
-    expect(await getRecord(storage, pending.id)).toEqual(pending)
   })
 
   it('確認不經過 prepareRecord：日期壞掉的發票也清空原因', async () => {
@@ -325,7 +186,7 @@ describe('待確認的確認與記住規則（B4.2a）', () => {
     }
     await storage.put('records', broken)
 
-    await resolvePending(storage, broken, { categoryId: null, remember: false })
+    await resolvePending(storage, broken, { categoryId: null })
 
     expect(await only()).toMatchObject({ status: 'confirmed', pendingReasons: [] })
   })
@@ -507,7 +368,7 @@ describe('編輯既有紀錄', () => {
 
   it('使用者指定過的分類不會被重跑的規則蓋掉', async () => {
     await createFromText(storage, '全家 咖啡 55', NOW)
-    const { record } = await correctCategory(storage, await only(), 'food')
+    const record = await correctCategory(storage, await only(), 'food')
     expect(record.categorySource).toBe('user')
 
     const next = await updateRecordFields(storage, record, { itemNames: ['衛生紙'] }, NOW + 1)
@@ -685,7 +546,6 @@ describe('就地編輯的 service（B4.2b-2）', () => {
 
     await resolvePending(storage, await only(), {
       categoryId: null,
-      remember: false,
       hitRuleIds: [tissue.id],
     })
 
@@ -702,37 +562,11 @@ describe('就地編輯的 service（B4.2b-2）', () => {
     await expect(
       resolvePending(storage, { ...pending, invoiceKey: 'K' }, {
         categoryId: null,
-        remember: false,
         hitRuleIds: [tissue.id],
       }),
     ).rejects.toBeInstanceOf(StorageConflictError)
 
     expect((await ruleFor('衛生紙')).hitCount).toBe(tissue.hitCount)
-  })
-
-  it('learnItemRule 只學規則、不動紀錄，pattern 是正規化後的品名', async () => {
-    await createFromText(storage, '某店 甲甲 乙乙 100', NOW)
-    const before = await only()
-
-    const rule = await learnItemRule(storage, [{ name: 'ＡＡ' }, { name: '乙乙' }], 0, 'fun')
-
-    expect(rule).toMatchObject({ type: 'itemKeyword', pattern: 'AA', categoryId: 'fun' })
-    expect(await only()).toEqual(before)
-  })
-
-  it('learnItemRule 遇到同名規則回傳更新後的規則', async () => {
-    await learnItemRule(storage, [{ name: '甲甲' }], 0, 'fun')
-
-    const rule = await learnItemRule(storage, [{ name: '甲甲' }], 0, 'daily')
-
-    expect(rule).toMatchObject({ pattern: '甲甲', categoryId: 'daily' })
-  })
-
-  it('learnItemRule 沒有品項可學時回傳 null', async () => {
-    const count = (await storage.getAll<Rule>('rules')).length
-
-    expect(await learnItemRule(storage, [{ name: '甲甲' }], 5, 'fun')).toBeNull()
-    expect(await storage.getAll<Rule>('rules')).toHaveLength(count)
   })
 })
 

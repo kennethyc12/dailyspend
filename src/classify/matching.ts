@@ -49,8 +49,8 @@ const NO_MATCH: Resolution = { categoryId: null, matchedRuleIds: [], ambiguous: 
 
 /**
  * 取出命中的最高優先層。只有當同一層內出現兩個以上不同類別時才算 ambiguous——
- * 若直接拿「所有命中規則的類別數」判斷，使用者修正過的規則（priority 較高）
- * 會永遠被內建規則拖成 ambiguous，§6.2 的「修正即成規則」就形同失效。
+ * 若直接拿「所有命中規則的類別數」判斷，較具體的高優先規則會永遠被
+ * 低優先的規則拖成 ambiguous，優先序就形同失效。
  */
 export function resolve(rules: Rule[], type: RuleType, text: string): Resolution {
   const hits = rules.filter((r) => r.type === type && ruleMatches(r, text)).sort(compareRules)

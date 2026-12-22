@@ -77,7 +77,7 @@ describe('待確認', () => {
   })
 })
 
-describe('確認與確認並記住規則（B4.2a）', () => {
+describe('確認（B4.2a，R3 後不學規則）', () => {
   // pendingRecords 是模組層級的狀態，不先重讀的話剛掛上時還是上一個測試的卡片
   async function pendingWith(text: string) {
     await createFromText(storage(), text)
@@ -99,38 +99,13 @@ describe('確認與確認並記住規則（B4.2a）', () => {
   })
 
   const learnedRules = async () =>
-    (await storage().getAll<Rule>('rules')).filter((r) => r.origin === 'userCorrection')
+    (await storage().getAll<Rule>('rules')).filter((r) => r.origin !== 'builtin')
 
   function selectFor(wrapper: VueWrapper, label: string) {
     const found = wrapper.findAll('label').find((l) => l.find('span').text() === label)
     if (!found) throw new Error(`找不到欄位「${label}」`)
     return found.find('select')
   }
-
-  it('多品項記住 → 逐項指定 → 完成並確認', async () => {
-    const pending = await pendingWith('某店 甲甲 乙乙 100')
-    await selectFor(pending, '類別').setValue('fun')
-    await button(pending, '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-
-    await selectFor(pending, '甲甲').setValue('fun')
-    await waitForText(pending, '已記住：甲甲 → 娛樂（可在設定 › 規則中刪除）')
-    await settled(pending)
-    await selectFor(pending, '乙乙').setValue('daily')
-    await settled(pending)
-    await button(pending, '完成並確認').trigger('click')
-    await waitForText(pending, '沒有待確認的紀錄')
-
-    const patterns = (await learnedRules()).map((r) => [r.pattern, r.categoryId])
-    expect(patterns).toEqual(
-      expect.arrayContaining([
-        ['甲甲', 'fun'],
-        ['乙乙', 'daily'],
-      ]),
-    )
-    expect(await only()).toMatchObject({ status: 'confirmed', categoryId: 'fun' })
-  })
 
   it('「確認」只確認，不記規則', async () => {
     const pending = await pendingWith('某店 320')
@@ -139,108 +114,19 @@ describe('確認與確認並記住規則（B4.2a）', () => {
     await waitForText(pending, '沒有待確認的紀錄')
 
     expect(pending.text()).not.toContain('已記住')
+    expect(pending.text()).not.toContain('確認並記住規則')
     expect(await learnedRules()).toHaveLength(0)
   })
 
-  it('「確認並記住規則」提示學到的規則', async () => {
-    const pending = await pendingWith('某店 320')
-    await selectFor(pending, '類別').setValue('fun')
-    await button(pending, '確認並記住規則').trigger('click')
-
-    await waitForText(pending, '已記住：某店 → 娛樂（可在設定 › 規則中刪除）')
-  })
-
-  it('沒選類別時不能記住', async () => {
-    const pending = await pendingWith('某店 320')
-
-    expect(button(pending, '確認並記住規則').element.disabled).toBe(true)
-  })
-
-  it('多品項略過逐項指定 → 只記住店家並確認', async () => {
+  it('多品項卡：確認只寫類別，不建規則、沒有逐項面板', async () => {
     const pending = await pendingWith('某店 甲甲 乙乙 100')
     await selectFor(pending, '類別').setValue('fun')
-    await button(pending, '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-    await button(pending, '略過，只記住店家（並確認）').trigger('click')
+    await button(pending, '確認（目前為 娛樂）').trigger('click')
     await waitForText(pending, '沒有待確認的紀錄')
 
-    const learned = await learnedRules()
-    expect(learned).toHaveLength(1)
-    expect(learned[0]).toMatchObject({ type: 'merchant', pattern: '某店' })
-  })
-
-  it('店名是公司全名：記住店家時學品牌，提示顯示品牌', async () => {
-    const pending = await pendingWith('測試超商股份有限公司北區第一分公司 甲甲 乙乙 100')
-    await selectFor(pending, '類別').setValue('fun')
-    await button(pending, '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-    await button(pending, '略過，只記住店家（並確認）').trigger('click')
-
-    await waitForText(pending, '已記住：測試超商 → 娛樂（可在設定 › 規則中刪除）')
-    expect((await learnedRules()).map((r) => r.pattern)).toEqual(['測試超商'])
-  })
-
-  it('已有這家分店的全名規則：更新它，提示顯示全名', async () => {
-    const full = '測試超商股份有限公司北區第一分公司'
-    await storage().put('rules', {
-      id: 'old-full',
-      type: 'merchant',
-      pattern: full,
-      matchMode: 'contains',
-      categoryId: 'drink',
-      priority: basePriority('merchant', 'userCorrection'),
-      origin: 'userCorrection',
-      isActive: true,
-      hitCount: 0,
-      lastHitAt: null,
-      createdAt: 0,
-      updatedAt: 0,
-    } satisfies Rule)
-    await storage().put(
-      'records',
-      bareRecord({
-        merchant: full,
-        items: [
-          { name: '甲甲', qty: 1, unitPrice: null, amount: null, categoryId: null },
-          { name: '乙乙', qty: 1, unitPrice: null, amount: null, categoryId: null },
-        ],
-      }),
-    )
-    const pending = await open()
-    await selectFor(pending, '類別').setValue('fun')
-    await button(pending, '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-    await button(pending, '略過，只記住店家（並確認）').trigger('click')
-
-    await waitForText(pending, `已記住：${full} → 娛樂（可在設定 › 規則中刪除）`)
-    const learned = await learnedRules()
-    expect(learned).toHaveLength(1)
-    expect(learned[0]).toMatchObject({ id: 'old-full', categoryId: 'fun' })
-  })
-
-  it('沒有店家也沒有品項：照樣確認並說明沒東西可記', async () => {
-    const pending = await pendingWith('320')
-    await selectFor(pending, '類別').setValue('fun')
-    await button(pending, '確認並記住規則').trigger('click')
-
-    await waitForText(pending, '沒有店家或品項可記，只確認')
-    expect(pending.text()).toContain('沒有待確認的紀錄')
-  })
-
-  it('逐項面板展開時也能刪除', async () => {
-    const pending = await pendingWith('某店 甲甲 乙乙 100')
-    await selectFor(pending, '類別').setValue('fun')
-    await button(pending, '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-    await button(pending, '刪除這筆').trigger('click')
-    await button(pending, '確定刪除').trigger('click')
-
-    await waitForText(pending, '沒有待確認的紀錄')
-    expect(await storage().getAll('records')).toHaveLength(0)
+    expect(pending.text()).not.toContain('逐項指定')
+    expect(await only()).toMatchObject({ status: 'confirmed', categoryId: 'fun', categorySource: 'user' })
+    expect(await learnedRules()).toHaveLength(0)
   })
 })
 
@@ -488,8 +374,8 @@ describe('就地編輯（B4.2b-2）', () => {
       pattern,
       matchMode: 'contains',
       categoryId,
-      priority: basePriority('merchant', 'userCorrection'),
-      origin: 'userCorrection',
+      priority: basePriority('merchant', 'builtin'),
+      origin: 'builtin',
       isActive: true,
       hitCount: 0,
       lastHitAt: null,
@@ -571,64 +457,12 @@ describe('就地編輯（B4.2b-2）', () => {
     expect((await ruleFor('乙店')).hitCount).toBe(0)
   })
 
-  it('改品項後記住：逐項面板列新品項，完成時一起寫入', async () => {
-    const pending = await pendingOf('某店 甲甲 乙乙 100')
-    await edit(pending, '某店', { 品項: '丙丙\n丁丁' })
-    expect(card(pending, '某店').text()).toContain('丙丙、丁丁')
-    await fieldIn(card(pending, '某店'), '類別').setValue('fun')
-    await buttonIn(card(pending, '某店'), '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-
-    await fieldIn(card(pending, '某店'), '丙丙').setValue('fun')
-    await waitForText(pending, '已記住：丙丙 → 娛樂（可在設定 › 規則中刪除）')
-    await settled(pending)
-    await fieldIn(card(pending, '某店'), '丁丁').setValue('daily')
-    await settled(pending)
-    await buttonIn(card(pending, '某店'), '完成並確認').trigger('click')
-    await waitForText(pending, '沒有待確認的紀錄')
-
-    expect((await only()).items.map((i) => [i.name, i.categoryId])).toEqual([
-      ['丙丙', 'fun'],
-      ['丁丁', 'daily'],
-    ])
-    expect(await ruleFor('丙丙')).toMatchObject({ type: 'itemKeyword', categoryId: 'fun' })
-  })
-
-  it('逐項選了類別但沒按完成：規則已學，紀錄的品項類別還沒寫', async () => {
-    const pending = await pendingOf('某店 甲甲 乙乙 100')
-    await fieldIn(card(pending, '某店'), '類別').setValue('fun')
-    await buttonIn(card(pending, '某店'), '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-    await fieldIn(card(pending, '某店'), '甲甲').setValue('fun')
-    await waitForText(pending, '已記住：甲甲 → 娛樂')
-    await settled(pending)
-
-    expect(fieldIn(card(pending, '某店'), '甲甲').element.value).toBe('fun')
-    expect(await ruleFor('甲甲')).toMatchObject({ categoryId: 'fun' })
-    expect((await only()).items.map((i) => i.categoryId)).toEqual([null, null])
-  })
-
   it('表單開著時不能確認', async () => {
     const pending = await pendingOf('某店 320')
     await fieldIn(card(pending, '某店'), '類別').setValue('fun')
     await buttonIn(card(pending, '某店'), '修改').trigger('click')
 
     expect(confirmButton(card(pending, '某店')).element.disabled).toBe(true)
-    expect(buttonIn(card(pending, '某店'), '確認並記住規則').element.disabled).toBe(true)
-  })
-
-  it('逐項面板展開時不能修改或放棄修改', async () => {
-    const pending = await pendingOf('某店 甲甲 乙乙 100')
-    await fieldIn(card(pending, '某店'), '類別').setValue('fun')
-    await edit(pending, '某店', { 金額: '200' })
-    await buttonIn(card(pending, '某店'), '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-
-    expect(buttonIn(card(pending, '某店'), '修改').element.disabled).toBe(true)
-    expect(buttonIn(card(pending, '某店'), '放棄修改').element.disabled).toBe(true)
   })
 
   it('清空金額後完成修改：說明原因，表單留著', async () => {
@@ -690,18 +524,6 @@ describe('就地編輯（B4.2b-2）', () => {
     expect(await storage().get('records', 'other')).toEqual(other)
   })
 
-  it('逐項的「已記住」顯示規則實際存的字', async () => {
-    const pending = await pendingOf('某店 甲甲 乙乙 100')
-    await edit(pending, '某店', { 品項: 'ＡＡ\n乙乙' })
-    await fieldIn(card(pending, '某店'), '類別').setValue('fun')
-    await buttonIn(card(pending, '某店'), '確認並記住規則').trigger('click')
-    await waitForText(pending, '逐項指定')
-    await settled(pending)
-    await fieldIn(card(pending, '某店'), 'ＡＡ').setValue('fun')
-
-    await waitForText(pending, '已記住：AA → 娛樂')
-  })
-
   it('再修改一次：以 DB 現值重算，重分類的命中照算', async () => {
     await merchantRule('乙店', 'fun')
     const pending = await pendingOf('甲店 320')
@@ -715,7 +537,6 @@ describe('就地編輯（B4.2b-2）', () => {
   })
 
   // 品名已 trim，正規化後不會是空字串；只剩 index 越界或規則被同時刪除，畫面上造不出來，由 service 測試守
-  it.todo('逐項學不成規則時提示「這個品項沒辦法記成規則，只套用到這筆」')
 })
 
 describe('多選指定類別（pending-bulk-confirm）', () => {

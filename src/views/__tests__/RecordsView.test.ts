@@ -225,7 +225,6 @@ describe('紀錄頁：多選刪除', () => {
     await toConfirm(wrapper, 2)
     expect(wrapper.text()).toContain('其中 1 筆附有發票照片，會一起刪除。')
     expect(wrapper.text()).toContain('其中 1 筆是發票，之後重新匯入或重掃會再出現。')
-    expect(wrapper.text()).toContain('學到的分類規則不會刪除，可到設定 › 規則刪除。')
   })
 
   it('勾選沒有照片也沒有發票：不出現照片句與發票句', async () => {

@@ -35,7 +35,6 @@ const errorMsg = ref<string | null>(null)
 const message = ref<string | null>(null)
 const confirmingDelete = ref(false)
 const picker = usePhotoPicker()
-const perItemNeeded = ref(false)
 
 const form = ref<RecordForm>({ date: '', merchant: '', amount: '', itemsText: '', note: '' })
 
@@ -106,36 +105,8 @@ function setCategory(categoryId: string) {
   const r = record.value
   if (!r || !categoryId) return
   return act(async () => {
-    const { record: next, plan } = await correctCategory(storage, r, categoryId)
-    applyRecord(next)
-    perItemNeeded.value = plan.kind === 'needs_per_item'
-    message.value = plan.kind === 'create' || plan.kind === 'update' ? '已記住這條規則' : '已更新分類'
-  })
-}
-
-function setItemCategory(index: number, categoryId: string) {
-  const r = record.value
-  if (!r || !categoryId) return
-  return act(async () => {
-    const { record: next } = await correctCategory(storage, r, categoryId, { kind: 'item', index })
-    applyRecord(next)
-    message.value = '已記住這條規則'
-  })
-}
-
-function skipPerItem() {
-  const r = record.value
-  if (!r) return
-  return act(async () => {
-    const { record: next } = await correctCategory(
-      storage,
-      r,
-      r.categoryId ?? '',
-      { kind: 'record' },
-      { skipPerItem: true },
-    )
-    applyRecord(next)
-    perItemNeeded.value = false
+    applyRecord(await correctCategory(storage, r, categoryId))
+    message.value = '已更新分類'
   })
 }
 
@@ -224,7 +195,7 @@ function remove() {
         <p class="hint">
           目前：{{ categoryName(record.categoryId) }}（{{
             record.categorySource === 'user' ? '你指定的' : '規則判斷'
-          }}）。改成別的類別時，系統會把它記成規則。
+          }}）。
         </p>
         <label class="field">
           <span>類別</span>
@@ -239,29 +210,6 @@ function remove() {
             </option>
           </select>
         </label>
-
-        <div v-if="perItemNeeded" class="per-item">
-          <p class="hint">
-            這筆有多個品項。整筆改分類不會自動記成規則，否則系統會學到像
-            「衛生紙 → 飲食」這種錯規則。要記住的話請逐項指定：
-          </p>
-          <label v-for="(item, i) in record.items" :key="i" class="field">
-            <span>{{ item.name }}</span>
-            <select
-              :value="item.categoryId ?? ''"
-              :disabled="saving"
-              @change="setItemCategory(i, ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="" disabled>請選擇</option>
-              <option v-for="c in activeCategories" :key="c.id" :value="c.id">
-                {{ c.icon }} {{ c.name }}
-              </option>
-            </select>
-          </label>
-          <button class="btn-text" :disabled="saving" @click="skipPerItem">
-            略過，只記住店家
-          </button>
-        </div>
       </section>
 
       <section class="panel">
@@ -400,12 +348,6 @@ function remove() {
 .pick-actions.off {
   opacity: 0.45;
   pointer-events: none;
-}
-
-.per-item {
-  margin-top: var(--space-4);
-  padding-top: var(--space-3);
-  border-top: 1px dashed var(--c-border);
 }
 
 .panel.danger {
