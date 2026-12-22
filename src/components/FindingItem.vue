@@ -112,4 +112,8 @@ function money(n: number) {
 .evidence-list a {
   color: var(--c-text-dim);
 }
+
+.evidence-list a {
+  color: var(--c-text-dim);
+}
 </style>

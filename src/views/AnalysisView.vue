@@ -253,6 +253,10 @@ function thresholdValue(path: ThresholdField['path']): number {
   padding: var(--space-1) 0;
 }
 
+.large-list a {
+  color: var(--c-text-dim);
+}
+
 .caveat {
   margin-top: var(--space-4);
 }
