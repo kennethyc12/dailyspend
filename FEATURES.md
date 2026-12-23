@@ -212,7 +212,7 @@ ClassifierPort → RuleClassifier        （未來可加 AI）
 
 口徑：TS 檔排除 `*.d.ts`、`src/test/` 與測試檔；程式行數是這些 TS 加全部 `.vue`；測試行數含 `src/test/` 的 helper；commit 數含 B8 本身。
 
-CI：`lint → test → build → deploy`，推上 main 自動部署。
+CI：`lint → test → build → deploy`，推上 main 自動部署（只改 `.md` 的 push 不觸發）。
 
 ---
 

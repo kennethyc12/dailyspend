@@ -102,7 +102,7 @@ src/
 
 ## 部署
 
-推上 `main` 觸發 GitHub Actions：`lint → test → build → deploy`，部署到 GitHub Pages。
+推上 `main` 觸發 GitHub Actions：`lint → test → build → deploy`，部署到 GitHub Pages。只改 `.md` 的 push 不觸發；上一次 run 失敗時要自己 re-run，或手動觸發（`workflow_dispatch`）。
 
 `vite.config.ts` 的 `base` 由 repo 名推導（CI 會以 `BASE_PATH` 覆寫），改 repo 名不需要手動同步。
 
